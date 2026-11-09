@@ -1,4 +1,4 @@
-Display usage limits in 9router — v1.0.1
+Display usage limits in 9router — v1.0.2
 =======================================
 English overview: Readme.md
 Vietnamese overview: Readme-vi.md
@@ -142,7 +142,7 @@ Prepare a release locally:
   npm test
   npm run build:release
 
-This produces dist/9router-addon-v1.0.1.json and its checksum for version 1.0.1.
+This produces dist/9router-addon-v1.0.2.json and its checksum for version 1.0.2.
 For later releases, bump package.json, package-lock.json and client.js together.
 Only after authorization: push the reviewed branch, create a matching stable tag,
 and attach the generated JSON asset to a GitHub Release. A draft is invisible to
@@ -163,6 +163,16 @@ The installer refuses unexpected installed-asset changes. After a 9router upgrad
 archive the old backup and prepare one for the new package. Do not overwrite a
 new package with an older saved asset. Stop only the addon service when removing
 it, then force reload the original dashboard.
+
+AUTOMATIC RE-PATCH AFTER UPGRADES
+---------------------------------
+To make the restore-after-upgrade sequence above run by itself, install the
+systemd guard from the repository clone:
+  sudo deploy/install.sh
+It installs /usr/local/bin/9router-codex-patch.sh, /usr/local/bin/update-9router
+and three units (9router-codex-patch.service, .timer, .path). The path unit fires
+seconds after npm replaces the 9router package; the timer re-checks every 30
+minutes. See Readme.md ("Automatic re-patch after upgrades") for details.
 
 LEGACY OPTIONAL MODES
 ---------------------

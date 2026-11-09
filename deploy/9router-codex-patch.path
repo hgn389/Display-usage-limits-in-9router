@@ -1,0 +1,11 @@
+[Unit]
+Description=Re-apply Codex addon patch as soon as the 9router package changes
+
+[Path]
+# npm replaces this file on every 9router install/upgrade, so the patch is
+# restored within seconds of any upgrade. install.sh fills in the real path
+# (the package.json of the installed 9router npm package).
+PathModified=__PACKAGE_JSON__
+
+[Install]
+WantedBy=multi-user.target

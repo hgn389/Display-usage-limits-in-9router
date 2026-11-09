@@ -4,7 +4,7 @@
 
 ![OpenAI Codex dashboard preview](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
 
-Version **v1.0.1** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
+Version **v1.0.2** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
 
 Adds Codex usage bars and administrator notes to the existing 9router dashboard:
 `/dashboard/providers/codex`. The native integration uses the existing dashboard
@@ -148,6 +148,33 @@ Use the same explicit app path as the original installation if it is not the
 default. If `prepare` reports an unrecognized provider page, the new 9router
 version changed its UI; wait for a compatible addon update instead of restoring
 an old asset. Force reload the dashboard or clear its cache after applying.
+
+### Automatic re-patch after upgrades
+
+The manual sequence above can run itself. `deploy/install.sh` installs a
+self-healing layer (systemd only):
+
+```sh
+sudo deploy/install.sh
+# 9router app installed elsewhere:
+sudo ROUTER_APP_DIR=/path/to/9router/app deploy/install.sh
+```
+
+| Installed piece | Purpose |
+| --- | --- |
+| `/usr/local/bin/9router-codex-patch.sh` | Checks and re-applies the patch; a `flock` guard serializes concurrent runs |
+| `/usr/local/bin/update-9router` | One command: upgrade 9router, re-patch immediately, restart the gateway |
+| `9router-codex-patch.path` | Fires the patch check seconds after npm replaces the 9router package |
+| `9router-codex-patch.timer` | Fallback check every 30 minutes and 5 minutes after boot |
+
+The patch script recognizes a new 9router version on its own: it discards the
+stale `.native-ui/` backup, prepares a fresh one against the installed package
+and applies. If `prepare` reports an unrecognized provider page the script exits
+with a clear error; press **Check Update** in the dashboard to get a compatible
+addon release first. The browser still needs one **Ctrl+F5** after every
+9router upgrade because the dashboard assets are served `immutable` for a year;
+`update-9router` prints that reminder. Uninstall instructions are printed at the
+end of the install run.
 
 ## Development and release preparation
 

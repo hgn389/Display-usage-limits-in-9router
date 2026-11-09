@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-apply Codex addon patch for 9router
+After=network-online.target 9router-start.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/9router-codex-patch.sh
+WorkingDirectory=__ADDON_DIR__
+User=root
+StandardOutput=journal
+StandardError=journal

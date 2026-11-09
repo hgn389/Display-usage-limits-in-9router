@@ -4,7 +4,7 @@
 
 ![Giao diện dashboard OpenAI Codex](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
 
-Phiên bản **v1.0.1** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
+Phiên bản **v1.0.2** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
 
 Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 `/dashboard/providers/codex`. Không cần cài tiện ích trình duyệt hoặc đổi cổng dashboard.
@@ -141,6 +141,32 @@ Nếu lúc cài ban đầu bạn truyền đường dẫn app riêng, hãy dùng
 đó. Nếu `prepare` báo giao diện provider không nhận diện được, phiên bản 9router
 mới đã đổi cấu trúc trang; hãy chờ addon hỗ trợ phiên bản đó, không khôi phục file
 giao diện cũ. Sau khi áp dụng, tải mạnh lại dashboard hoặc xóa cache.
+
+### Tự động khôi phục bản vá sau khi nâng cấp
+
+Chuỗi lệnh thủ công ở trên có thể tự chạy. `deploy/install.sh` cài lớp tự phục
+hồi (cần systemd):
+
+```sh
+sudo deploy/install.sh
+# 9router cài ở chỗ khác:
+sudo ROUTER_APP_DIR=/đường/dẫn/9router/app deploy/install.sh
+```
+
+| Thành phần được cài | Công dụng |
+| --- | --- |
+| `/usr/local/bin/9router-codex-patch.sh` | Kiểm tra và vá lại giao diện; khóa `flock` chống các lần chạy trùng nhau |
+| `/usr/local/bin/update-9router` | Một lệnh: nâng cấp 9router, vá lại ngay, khởi động lại gateway |
+| `9router-codex-patch.path` | Bắn kiểm tra vá trong vài giây mỗi khi npm thay package 9router |
+| `9router-codex-patch.timer` | Dự phòng: kiểm tra mỗi 30 phút và 5 phút sau khi boot |
+
+Script tự nhận diện phiên bản 9router mới: xoá `.native-ui/` cũ, `prepare` backup
+mới theo package vừa cài rồi `apply`. Nếu `prepare` báo giao diện provider không
+nhận diện được, script thoát với thông báo rõ ràng; bấm **Check Update** trong
+dashboard để lấy bản addon tương thích trước. Trình duyệt vẫn cần **Ctrl+F5 một
+lần** sau mỗi lần nâng cấp vì 9router phục vụ tài nguyên dashboard với cache
+`immutable` một năm; `update-9router` tự nhắc bước này. Hướng dẫn gỡ cài được in
+cuối lệnh cài.
 
 ## Phát triển và chuẩn bị phát hành
 

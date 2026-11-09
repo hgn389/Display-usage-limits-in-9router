@@ -4,6 +4,7 @@ node_modules/
 .env
 coverage/
 .native-ui/
+.native-ui.bak/
 .updates/
 dist/
 .env.*
