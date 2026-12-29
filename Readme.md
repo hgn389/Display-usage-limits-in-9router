@@ -1,8 +1,15 @@
 # Display usage limits in 9router
 
+![v1.0.3 — Codex quota, per-account IN/OUT token counts and time filters](images/9r_v1.0.3.png)
+
+<details>
+<summary>Previous dashboard screenshots</summary>
+
 ![OpenAI Codex connections and usage limits](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex%201.jpg)
 
 ![OpenAI Codex dashboard preview](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
+
+</details>
 
 Version **v1.0.3** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
 

@@ -1,8 +1,15 @@
 # Hiển thị giới hạn sử dụng trong 9router
 
+![v1.0.3 — Quota Codex, thống kê token IN/OUT theo tài khoản và bộ lọc thời gian](images/9r_v1.0.3.png)
+
+<details>
+<summary>Ảnh giao diện các phiên bản trước</summary>
+
 ![Danh sách tài khoản Codex và quota còn lại](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex%201.jpg)
 
 ![Giao diện dashboard OpenAI Codex](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
+
+</details>
 
 Phiên bản **v1.0.3** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
 
