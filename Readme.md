@@ -4,7 +4,7 @@
 
 ![OpenAI Codex dashboard preview](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
 
-Version **v1.0.2** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
+Version **v1.0.3** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
 
 Adds Codex usage bars and administrator notes to the existing 9router dashboard:
 `/dashboard/providers/codex`. The native integration uses the existing dashboard
@@ -13,12 +13,14 @@ port; no browser extension is required.
 ## Features
 
 - **Weekly** on the left, **5h** next, and **End date:** on the right.
+- Native Codex **IN / OUT** totals use retained 9router history by connection ID. Choose today, a start time today, seven calendar days, all history, or custom dates. Days start at midnight UTC+7. The selected start time repeats daily. Hover for exact counts; `—` means no data.
+- Token totals require read access to `~/.9router/db/data.sqlite` under the addon service user, or set `ROUTER_USAGE_DB` to the local 9router database. The addon reads `promptTokens` and `completionTokens` without adding cached tokens again.
 - On `/dashboard/providers/antigravity`, a compact line below each email shows remaining quota and reset countdowns for the model groups/windows returned by 9router, refreshed approximately every 30 seconds.
 - Remaining percentages, reset countdowns, and reset clock time for 5h. Hover for the full reset timestamp in your browser timezone.
 - Percentage and reset-clock text smoothly cycles through five highlight colors every 10 seconds. Reset countdowns stay green, with a small middle dot separating the countdown from the clock, such as `4h 29m · 09:32`.
 - Automatic refresh approximately every **30 seconds** while the Codex tab is visible. At most two automatic quota requests run concurrently. Returning to the tab refreshes overdue data.
 - End date is a free-text administrator note, such as `ngày 24 hết gói Plus`. Click the square pencil button to edit; **Save**, Enter, or clicking outside saves. Escape cancels. No calendar validation or automatic account disabling.
-- Notes are stored independently in `data/package-expiry.json`, keyed by connection ID. No SQLite/database is required for the addon.
+- Notes are stored independently in `data/package-expiry.json`, keyed by connection ID.
 - A small **Check Update** button under End date checks published GitHub Releases. A newer installable release exposes **Install update vX.Y.Z**. Nothing installs automatically.
 
 Missing quota is shown as unavailable, never inferred as a full or empty quota.
@@ -27,7 +29,7 @@ or consume reset credits. 9router may refresh OAuth internally while reading usa
 
 ## Requirements
 
-- Node.js **22+**, Git, and an existing 9router installation.
+- Node.js **22.13+** with `node:sqlite`, Git and 9router with dashboard login enabled. The addon API requires an authenticated session even if 9router allows anonymous dashboard access.
 - The native patch was developed against **9router 0.5.99**, installed globally at the conventional `/usr/lib/node_modules/9router/app` location. Pass another app path to the installer if needed.
 - Permission to write one installed browser JavaScript file. No gateway restart, inference-port change, or modification to the 9router database is needed.
 - Browser access to the addon service on **9092**, using the same host as the dashboard. Current supplied configuration supports a trusted HTTP network; HTTPS/TLS setups need a separately configured integration.
@@ -139,7 +141,7 @@ upgrading, keep a copy of `.native-ui/`, then prepare and apply against the new
 installed package:
 
 ```sh
-cp -a .native-ui .native-ui-before-router-upgrade
+mv .native-ui ".native-ui-before-router-upgrade-$(date +%s)"
 node native-ui.mjs prepare
 node native-ui.mjs apply
 ```
@@ -167,7 +169,7 @@ sudo ROUTER_APP_DIR=/path/to/9router/app deploy/install.sh
 | `9router-codex-patch.path` | Fires the patch check seconds after npm replaces the 9router package |
 | `9router-codex-patch.timer` | Fallback check every 30 minutes and 5 minutes after boot |
 
-The patch script recognizes a new 9router version on its own: it discards the
+The patch script recognizes a new 9router version on its own: it archives the
 stale `.native-ui/` backup, prepares a fresh one against the installed package
 and applies. If `prepare` reports an unrecognized provider page the script exits
 with a clear error; press **Check Update** in the dashboard to get a compatible

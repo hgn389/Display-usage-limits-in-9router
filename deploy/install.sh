@@ -25,6 +25,14 @@ ADDON_DIR="$(cd "$SRC_DIR/.." && pwd)"
 ROUTER_APP_DIR="${ROUTER_APP_DIR:-/usr/lib/node_modules/9router/app}"
 PACKAGE_JSON="$(dirname "$ROUTER_APP_DIR")/package.json"
 
+# Paths are substituted into both shell and systemd templates.
+for dir in "$ADDON_DIR" "$ROUTER_APP_DIR"; do
+    if [[ ! "$dir" =~ ^/[a-zA-Z0-9_./-]+$ ]]; then
+        echo 'Use absolute installation paths without spaces or shell metacharacters.' >&2
+        exit 1
+    fi
+done
+
 if [ ! -d "$ADDON_DIR/.git" ] || [ ! -f "$ADDON_DIR/native-ui.mjs" ]; then
     echo "This script must run from the deploy/ folder of the addon repository clone." >&2
     exit 1

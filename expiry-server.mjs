@@ -1,21 +1,59 @@
 import http from 'node:http';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
+import { homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { validDate } from './validation.mjs';
 import { fileURLToPath } from 'node:url';
 import { checkUpdate, installUpdate } from './updater.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const upstream = new URL(process.env.UPSTREAM || 'http://127.0.0.1:9090');
 const dashboardOrigin = new URL(process.env.DASHBOARD_ORIGIN || 'http://127.0.0.1:9090').origin;
-if (upstream.protocol !== 'http:') throw new Error('UPSTREAM must use trusted local HTTP');
+if (upstream.protocol !== 'http:' || upstream.username || upstream.password) throw new Error('UPSTREAM must use trusted local HTTP without credentials');
+if (!/^https?:\/\//.test(dashboardOrigin)) throw new Error('DASHBOARD_ORIGIN must be an HTTP(S) origin');
 const dataDir = process.env.DATA_DIR || path.join(root, 'data');
 const dataFile = path.join(dataDir, 'package-expiry.json');
-const validId = value => typeof value === 'string' && /^[\w-]{1,128}$/.test(value);
+const validId = value => typeof value === 'string' && /^[\w-]{1,128}$/.test(value) && !Object.hasOwn(Object.prototype, value);
 const validNote = value => typeof value === 'string' && value.length <= 500;
 let pending = Promise.resolve();
 let updateBusy = false;
 let releaseCache = null, releaseCacheAt = 0;
 const version = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+
+const usageDb = process.env.ROUTER_USAGE_DB || path.join(homedir(), '.9router/db/data.sqlite');
+const day = 86400000;
+async function tokenTotals(params, json) {
+  const period = params.get('period');
+  const now = Date.now();
+  const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
+  const midnight = date => Date.parse(`${date}T00:00:00+07:00`);
+  let start = 0, end = now + 1;
+  if (period === 'today' || period === 'week') {
+    start = midnight(today) - (period === 'week' ? 6 * day : 0);
+  } else if (period === 'since') {
+    const time = params.get('time');
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return json(400, { error: 'Invalid start time' });
+    start = Date.parse(`${today}T${time}:00+07:00`);
+    if (start > now) return json(200, { rows: [], waiting: true });
+  } else if (period === 'custom') {
+    const from = params.get('from'), to = params.get('to') || from;
+    if (!from || !validDate(from) || !validDate(to) || from > to || to > today) return json(400, { error: 'Invalid date range' });
+    start = midnight(from);
+    end = Math.min(end, midnight(to) + day);
+  } else if (period !== 'all') return json(400, { error: 'Invalid period' });
+  let db;
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    db = new DatabaseSync(usageDb, { readOnly: true });
+    const rows = db.prepare(`SELECT connectionId, SUM(promptTokens) AS input, SUM(completionTokens) AS output
+      FROM usageHistory WHERE provider = 'codex' AND timestamp >= ? AND timestamp < ?
+      AND connectionId IN (SELECT id FROM providerConnections WHERE provider = 'codex')
+      GROUP BY connectionId`).all(new Date(start).toISOString(), new Date(end).toISOString());
+    return json(200, { rows });
+  } catch { return json(503, { error: 'Token history unavailable' }); }
+  finally { db?.close(); }
+}
 
 async function load() {
   let data;
@@ -35,20 +73,22 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', dashboardOrigin);
     res.setHeader('access-control-allow-credentials', 'true');
     res.setHeader('vary', 'Origin');
-    if (!['/__codex_addon/expiry', '/__codex_addon/updates', '/__codex_addon/version'].includes(req.url)) return json(404, { error: 'Not found' });
+    const tokens = req.url.split('?')[0] === '/__codex_addon/tokens';
+    if (!tokens && !['/__codex_addon/expiry', '/__codex_addon/updates', '/__codex_addon/version'].includes(req.url)) return json(404, { error: 'Not found' });
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { 'access-control-allow-methods': 'GET, PUT, POST', 'access-control-allow-headers': 'content-type, x-codex-addon', 'access-control-max-age': '600' });
       return res.end();
     }
     const updateRoute = req.url === '/__codex_addon/updates';
-    const allowed = req.url === '/__codex_addon/version' ? ['GET'] : updateRoute ? ['GET', 'POST'] : ['GET', 'PUT'];
+    const allowed = tokens || req.url === '/__codex_addon/version' ? ['GET'] : updateRoute ? ['GET', 'POST'] : ['GET', 'PUT'];
     if (!allowed.includes(req.method)) return json(405, { error: 'Method not allowed' });
     const auth = await fetch(new URL('/api/auth/status', upstream), {
       headers: { cookie: req.headers.cookie || '' }, redirect: 'error', signal: AbortSignal.timeout(5000)
     });
     if (!auth.ok) return json(401, { error: 'Dashboard login required' });
     const status = await auth.json();
-    if (status.authenticated !== true && status.requireLogin !== false) return json(401, { error: 'Dashboard login required' });
+    if (status.authenticated !== true) return json(401, { error: 'Dashboard login required' });
+    if (tokens) return await tokenTotals(new URL(req.url, dashboardOrigin).searchParams, json);
     if (req.url === '/__codex_addon/version') return json(200, { version, updating: updateBusy });
     if (updateRoute && req.method === 'GET') {
       if (!releaseCache || Date.now() - releaseCacheAt >= 60000) {
@@ -65,9 +105,9 @@ const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size <= 4096) chunks.push(chunk);
+      if (size > 4096) return json(413, { error: 'Payload too large' });
+      chunks.push(chunk);
     }
-    if (size > 4096) return json(413, { error: 'Payload too large' });
     let value;
     try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
     catch { return json(400, { error: 'Invalid JSON' }); }
@@ -98,8 +138,8 @@ const server = http.createServer(async (req, res) => {
       if (value.expiry) data[value.id] = value.expiry;
       else delete data[value.id];
       await mkdir(dataDir, { recursive: true, mode: 0o700 });
-      const temporary = `${dataFile}.${process.pid}.tmp`;
-      await writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600 });
+      const temporary = `${dataFile}.${randomUUID()}.tmp`;
+      await writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
       await rename(temporary, dataFile);
     });
     pending = operation.catch(() => {});

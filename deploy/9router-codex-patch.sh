@@ -20,13 +20,12 @@ find_target() {
         log "ERROR: 9router build directory not found: $dir"
         return 1
     fi
-    local file
-    file=$(ls "$dir"/page-*.js 2>/dev/null | head -1)
-    if [[ -z "$file" ]]; then
-        log "ERROR: No page-*.js found in $dir"
+    local files=("$dir"/page-*.js)
+    if [[ ${#files[@]} != 1 || ! -f "${files[0]}" || -L "${files[0]}" ]]; then
+        log "ERROR: Expected one regular provider asset in $dir" >&2
         return 1
     fi
-    echo "$file"
+    echo "${files[0]}"
 }
 
 main() {
@@ -38,19 +37,14 @@ main() {
     if grep -Fq "$MARKER" "$target" 2>/dev/null; then
         log "Patch marker found. Checking if update needed..."
         cd "$ADDON_DIR"
-        if node native-ui.mjs update "$ROUTER_APP_DIR" 2>&1 | grep -q "updated"; then
-            log "Patch updated successfully"
-        else
-            log "Patch already current"
-        fi
+        node native-ui.mjs update "$ROUTER_APP_DIR"
     else
         log "Patch marker NOT found. Re-applying patch..."
         cd "$ADDON_DIR"
-        # The installed package was replaced (upgrade): drop the stale backup
-        # and prepare a fresh one against the new package.
+        # Keep the previous recoverable copy even if the new UI is unsupported.
         if [[ -d "$WORK_DIR" ]]; then
-            log "Removing stale .native-ui backup..."
-            rm -rf "$WORK_DIR"
+            archive=$(mktemp -d "$ADDON_DIR/.native-ui-backup.XXXXXXXX")
+            mv "$WORK_DIR" "$archive/previous"
         fi
         if node native-ui.mjs prepare "$ROUTER_APP_DIR" 2>&1; then
             log "Prepare successful"
@@ -58,11 +52,7 @@ main() {
             log "Prepare failed - the new 9router version may have changed the page structure. Update the addon (Check Update in the dashboard) before retrying."
             exit 1
         fi
-        if node native-ui.mjs apply "$ROUTER_APP_DIR" 2>&1 | grep -q "updated"; then
-            log "Patch applied successfully"
-        else
-            log "Apply completed"
-        fi
+        node native-ui.mjs apply "$ROUTER_APP_DIR"
     fi
 }
 

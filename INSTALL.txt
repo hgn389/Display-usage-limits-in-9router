@@ -1,4 +1,4 @@
-Display usage limits in 9router — v1.0.2
+Display usage limits in 9router — v1.0.3
 =======================================
 English overview: Readme.md
 Vietnamese overview: Readme-vi.md
@@ -6,7 +6,8 @@ Repository: https://github.com/hgn389/Display-usage-limits-in-9router
 
 NATIVE DASHBOARD INSTALLATION
 -----------------------------
-Requires Node.js >=22 and an existing running 9router. Developed against 0.5.99.
+Requires Node.js >=22.13 with node:sqlite and a running 9router with login enabled.
+Addon APIs require an authenticated dashboard session even on a trusted LAN.
 Keep the addon in its own directory. Runtime has no third-party dependencies.
 From the addon directory:
 
@@ -51,6 +52,12 @@ DASHBOARD_ORIGIN  Default http://127.0.0.1:9090; exact allowed browser origin
 UPSTREAM          Default http://127.0.0.1:9090; trusted local HTTP only
 DATA_DIR          Default data beside expiry-server.mjs
 ROUTER_APP_DIR    Default /usr/lib/node_modules/9router/app
+ROUTER_USAGE_DB   Default ~/.9router/db/data.sqlite for the addon service user
+
+Native Codex token totals use read-only access to the matching 9router SQLite
+database (usageHistory and providerConnections). Set ROUTER_USAGE_DB explicitly
+if the service uses a different home. Missing history is shown as a dash.
+All date and start-time filters use UTC+7. A saved start time repeats daily.
 
 Start with node service.mjs to support in-app updates. This supervisor only
 reloads the addon service after successful update installation. Starting
@@ -142,7 +149,7 @@ Prepare a release locally:
   npm test
   npm run build:release
 
-This produces dist/9router-addon-v1.0.2.json and its checksum for version 1.0.2.
+This produces dist/9router-addon-v1.0.3.json and its checksum for version 1.0.3.
 For later releases, bump package.json, package-lock.json and client.js together.
 Only after authorization: push the reviewed branch, create a matching stable tag,
 and attach the generated JSON asset to a GitHub Release. A draft is invisible to
@@ -173,6 +180,8 @@ It installs /usr/local/bin/9router-codex-patch.sh, /usr/local/bin/update-9router
 and three units (9router-codex-patch.service, .timer, .path). The path unit fires
 seconds after npm replaces the 9router package; the timer re-checks every 30
 minutes. See Readme.md ("Automatic re-patch after upgrades") for details.
+If your gateway runs inside GNU Screen, set ROUTER_SCREEN_SESSION to the exact
+session name when invoking update-9router. Set UPSTREAM for a custom health URL base.
 
 LEGACY OPTIONAL MODES
 ---------------------

@@ -6,17 +6,31 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 
 test('native expiry storage checks CORS and dashboard auth, persists concurrent writes and clears dates', async () => {
   const upstream = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ requireLogin: true, authenticated: req.headers.cookie === 'session=test' }));
+    res.end(JSON.stringify({ requireLogin: req.headers.cookie !== 'login=disabled', authenticated: req.headers.cookie === 'session=test' }));
   });
   upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
   const data = await mkdtemp(path.join(os.tmpdir(), 'native-expiry-'));
   const origin = 'http://dashboard.test:9090';
+  const usage = path.join(data, 'usage.sqlite');
+  const db = new DatabaseSync(usage);
+  db.exec(`CREATE TABLE providerConnections(id, provider);
+    INSERT INTO providerConnections VALUES ('c1','codex'),('c2','codex');
+    CREATE TABLE usageHistory(timestamp,provider,connectionId,promptTokens,completionTokens);
+    INSERT INTO usageHistory VALUES
+      ('2020-01-01T16:59:59.999Z','codex','c1',1,1),
+      ('2020-01-01T17:00:00.000Z','codex','c1',100,3),
+      ('2020-01-02T16:59:59.999Z','codex','c1',50,2),
+      ('2020-01-02T17:00:00.000Z','codex','c1',10,4),
+      ('2020-01-02T12:00:00.000Z','codex','c2',0,5),
+      ('2020-01-02T12:00:00.000Z','other','c1',200,1)`);
+  db.close();
   const child = spawn(process.execPath, ['expiry-server.mjs'], {
-    cwd: new URL('.', import.meta.url), env: { ...process.env, HOST: '127.0.0.1', PORT: '0', UPSTREAM: `http://127.0.0.1:${upstream.address().port}`, DASHBOARD_ORIGIN: origin, DATA_DIR: data }, stdio: ['ignore', 'pipe', 'pipe']
+    cwd: new URL('.', import.meta.url), env: { ...process.env, ROUTER_USAGE_DB: usage, HOST: '127.0.0.1', PORT: '0', UPSTREAM: `http://127.0.0.1:${upstream.address().port}`, DASHBOARD_ORIGIN: origin, DATA_DIR: data }, stdio: ['ignore', 'pipe', 'pipe']
   });
   try {
     const [output] = await once(child.stdout, 'data');
@@ -30,6 +44,32 @@ test('native expiry storage checks CORS and dashboard auth, persists concurrent 
     assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
     assert.equal((await fetch(url, { headers: { origin } })).status, 401);
     const versionUrl = url.replace('/expiry', '/version');
+    const tokens = url.replace('/expiry', '/tokens?period=');
+    for (const target of [tokens + 'all', url, url.replace('/expiry', '/updates')]) {
+      assert.equal((await fetch(target, { headers: { ...headers, cookie: 'login=disabled' } })).status, 401);
+    }
+    assert.equal((await put({ id: '__proto__', expiry: 'test' })).status, 400);
+    assert.equal((await fetch(tokens + 'all', { headers: { origin } })).status, 401);
+    assert.equal((await fetch(tokens + 'custom&from=2020-02-30', { headers })).status, 400);
+    const stats = async period => (await (await fetch(tokens + period, { headers })).json()).rows;
+    assert.deepEqual(await stats('custom&from=2020-01-02'), [
+      { connectionId: 'c1', input: 150, output: 5 }, { connectionId: 'c2', input: 0, output: 5 }
+    ]);
+    assert.equal((await stats('all'))[0].input, 161);
+    for (const time of ['', '24:00', '12:60', '03:00:30']) {
+      assert.equal((await fetch(tokens + 'since&time=' + time, { headers })).status, 400);
+    }
+    const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+    const start = Date.parse(`${today}T03:00:00+07:00`);
+    const writer = new DatabaseSync(usage);
+    const add = writer.prepare("INSERT INTO usageHistory VALUES (?, 'codex', 'c1', ?, 1)");
+    add.run(new Date(start - 1).toISOString(), 11);
+    add.run(new Date(start).toISOString(), 20);
+    writer.close();
+    assert.deepEqual(await stats('since&time=00:00'), await stats('today'));
+    const since = await (await fetch(tokens + 'since&time=03:00', { headers })).json();
+    if (Date.now() < start) assert.deepEqual(since, { rows: [], waiting: true });
+    else assert.deepEqual(since.rows, [{ connectionId: 'c1', input: 20, output: 1 }]);
     assert.equal((await fetch(versionUrl, { headers: { origin } })).status, 401);
     const metadata = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
     assert.equal((await (await fetch(versionUrl, { headers })).json()).version, metadata.version);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         9router Codex Connections Addon
 // @namespace    9router-codex-addon
-// @version      1.0.2
+// @version      1.0.3
 // @description  Codex quota, compact Antigravity quota and administrator notes
 // @match        http://localhost:9090/*
 // @grant        none
@@ -26,6 +26,7 @@
   const currentProvider = () => /^\/dashboard\/providers\/(codex|antigravity)\/?$/.exec(location.pathname)?.[1] || null;
   const quotas = new Map();
   const watched = new WeakSet();
+  const panelSignatures = new WeakMap();
   const labels = { session: '5h', weekly: 'Weekly', review_session: 'Review 5h', review_weekly: 'Review weekly', spark_session: 'Spark 5h', spark_weekly: 'Spark weekly' };
   const style = document.createElement('style');
   style.textContent = `
@@ -78,6 +79,16 @@
     .codex-addon-error{color:#e97575}
     .codex-addon-antigravity{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px;line-height:1.7;margin-top:3px;color:inherit;opacity:.8}
     @media(max-width:640px){.codex-addon-summary:has(.codex-addon-inline-expiry){grid-template-columns:repeat(2,minmax(0,1fr))}.codex-addon-inline-expiry{grid-column:1/-1}}
+    .codex-addon-quota:has(.codex-tokens){max-width:880px;container-type:inline-size}
+    .codex-tokens{display:grid;grid-template-columns:auto auto;gap:2px 14px;justify-content:start;align-self:center;font-variant-numeric:tabular-nums;padding-left:16px;border-left:1px solid #71809655}
+    .codex-tokens b{text-align:right}.codex-tokens span{opacity:.75;font-size:11px}
+    @container (max-width:560px){.codex-tokens{grid-column:1/-1;padding:0;border:0}}
+    @container (min-width:561px){.codex-addon-summary:has(.codex-tokens){grid-template-columns:minmax(60px,1fr) minmax(60px,1fr) minmax(160px,1.3fr) minmax(110px,1fr)}}
+    .codex-periods,.codex-periods form{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+    .codex-periods{margin-left:auto;justify-content:flex-end}
+    .codex-periods button,.codex-periods input{margin:0;text-decoration:none;border:1px solid #71809666;border-radius:6px;padding:3px 8px;font:inherit}
+    .codex-periods button[aria-pressed=true],.codex-periods button:hover{background:#22a06b24;border-color:#22a06b}
+    .codex-periods small{opacity:.75}
   `;
   document.head.append(style);
   const el = (tag, text, className) => {
@@ -90,6 +101,118 @@
     const response = await fetch(url, { credentials: 'include', ...options });
     if (!response.ok) { let body; try { body = await response.json(); } catch { body = {}; } const error = new Error(body.error || `HTTP ${response.status}`); error.status = response.status; throw error; }
     return response.json();
+  }
+  const periods = { today: 'Hôm nay', since: 'Từ giờ…', week: '7 ngày', all: 'Toàn bộ', custom: 'Chọn ngày…' };
+  const periodKey = 'codex-token-period';
+  const vnToday = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  let range = { period: 'today' }, totals = new Map(), tokenRequest = 0, tokenError = false, waiting = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(periodKey));
+    if (typeof saved?.period === 'string' && Object.hasOwn(periods, saved.period)) {
+      const { period, time, from, to } = saved;
+      const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toISOString().startsWith(value);
+      if (period === 'since') {
+        if (typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) range = { period, time };
+      } else if (period === 'custom') {
+        if (date(from) && date(to) && from <= to && to <= vnToday()) range = { period, from, to };
+      } else range = { period };
+    }
+  } catch {}
+  async function refreshTokens() {
+    const request = ++tokenRequest;
+    try {
+      const url = expiryEndpoint.replace('/expiry', '/tokens') + '?' + new URLSearchParams(range);
+      const data = await api(url, { signal: AbortSignal.timeout(15000) });
+      if (request !== tokenRequest) return;
+      totals = new Map(data.rows.map(row => [row.connectionId, row]));
+      waiting = data.waiting === true;
+      tokenError = false;
+    } catch {
+      if (request !== tokenRequest) return;
+      totals.clear(); tokenError = true; waiting = false;
+    }
+    render();
+  }
+  function tokenControls(root) {
+    let bar = root.querySelector('.codex-periods');
+    if (!bar) {
+      bar = el('div', '', 'codex-addon codex-periods');
+      bar.append(el('small', 'Tokens · UTC+7'));
+      const form = el('form'); form.hidden = true;
+      const clock = el('form'); clock.hidden = true;
+      const time = el('input'); time.type = 'time'; time.required = true;
+      time.setAttribute('aria-label', 'Giờ bắt đầu hôm nay (UTC+7)');
+      clock.append('Hôm nay từ', time, el('button', 'Áp dụng'));
+      clock.onsubmit = event => {
+        event.preventDefault(); select({ period: 'since', time: time.value });
+      };
+      const dateInput = label => {
+        const input = el('input'); input.type = 'date'; input.setAttribute('aria-label', label);
+        return input;
+      };
+      const from = dateInput('Từ ngày'), to = dateInput('Đến ngày (không bắt buộc)');
+      from.required = true;
+      from.oninput = () => { to.min = from.value; };
+      function select(value) {
+        range = value; form.hidden = clock.hidden = true; totals.clear(); tokenError = waiting = false;
+        try { localStorage.setItem(periodKey, JSON.stringify(range)); } catch {}
+        render(); void refreshTokens();
+      }
+      for (const [key, label] of Object.entries(periods)) {
+        const button = el('button', label); button.type = 'button'; button.dataset.period = key;
+        button.onclick = () => {
+          if (key === 'since') {
+            form.hidden = true; clock.hidden = !clock.hidden;
+            time.value = range.time || '03:00';
+            if (!clock.hidden) time.focus();
+            return;
+          }
+          clock.hidden = true;
+          if (key !== 'custom') return select({ period: key });
+          form.hidden = !form.hidden;
+          from.max = to.max = vnToday();
+          from.value = range.from || vnToday(); to.value = range.to || ''; to.min = from.value;
+          if (!form.hidden) from.focus();
+        };
+        bar.append(button);
+      }
+      form.append(from, '–', to, el('button', 'Áp dụng'));
+      form.onsubmit = event => {
+        event.preventDefault(); select({ period: 'custom', from: from.value, to: to.value || from.value });
+      };
+      bar.append(clock, form, el('small', 'Chưa đến giờ bắt đầu', 'codex-waiting'), el('small', '', 'codex-addon-error'));
+      const all = [...root.querySelectorAll('label')].find(l => l.textContent.trim() === 'Select All');
+      if (all) { all.parentElement.style.flexWrap = 'wrap'; all.after(bar); }
+      else root.querySelector('h2').after(bar);
+    }
+    for (const button of bar.querySelectorAll('[data-period]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.period === range.period));
+      if (button.dataset.period === 'since') {
+        const text = range.period === 'since' ? `Từ ${range.time} hôm nay` : periods.since;
+        if (button.textContent !== text) button.textContent = text;
+      }
+      if (button.dataset.period === 'custom') {
+        const text = range.period !== 'custom' ? periods.custom : range.from === range.to ? range.from : `${range.from} – ${range.to}`;
+        if (button.textContent !== text) button.textContent = text;
+      }
+    }
+    bar.querySelector('.codex-waiting').hidden = !waiting;
+    const error = bar.querySelector('.codex-addon-error');
+    error.hidden = !tokenError;
+    if (tokenError && !error.textContent) error.textContent = 'Không tải được thống kê';
+  }
+  const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
+  function showTokens(box, id) {
+    const row = totals.get(id);
+    const signature = JSON.stringify([row?.input, row?.output]);
+    if (box.dataset.values === signature) return;
+    box.dataset.values = signature; box.replaceChildren();
+    for (const [label, count] of [['IN', row?.input], ['OUT', row?.output]]) {
+      const valid = Number.isSafeInteger(count) && count >= 0;
+      const value = el('b', valid ? compact.format(count) : '—');
+      value.title = valid ? `${count.toLocaleString('vi-VN')} tokens` : 'Chưa có dữ liệu';
+      box.append(el('span', label), value);
+    }
   }
   async function saveDate(id, expiry) {
     if (serverStorage) await api(expiryEndpoint, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-codex-addon': '1' }, body: JSON.stringify({ id, expiry }) });
@@ -114,6 +237,7 @@
     loading = true;
     loadedProvider = provider;
     lastLoad = Date.now();
+    if (nativeMode && provider === 'codex') void refreshTokens();
     try {
       const result = await api('/api/providers');
       if (currentProvider() !== provider) return;
@@ -131,12 +255,12 @@
       await Promise.all(Array.from({ length: 2 }, async () => {
         for (let c; currentProvider() === provider && (c = queue.shift());) await refresh(c);
       }));
-    } catch (error) { console.warn('[Codex addon] Unable to load metadata:', error.message); }
+    } catch { console.warn('[Codex addon] Unable to load metadata'); }
     finally { loading = false; scheduleLoad(); }
   }
   async function refresh(c) {
     try { quotas.set(c.id, { value: await api(`/api/usage/${encodeURIComponent(c.id)}`) }); }
-    catch (error) { quotas.set(c.id, { value: { message: `Quota unavailable (${error.message})` } }); }
+    catch { quotas.set(c.id, { value: { message: 'Quota unavailable' } }); }
     render();
   }
   function identityNodes(row) {
@@ -242,8 +366,8 @@
   }
   function antigravityQuota(panel, value) {
     const signature = JSON.stringify(value || null);
-    if (panel.dataset.signature !== signature) {
-      panel.dataset.signature = signature;
+    if (panelSignatures.get(panel) !== signature) {
+      panelSignatures.set(panel, signature);
       panel.replaceChildren();
       const number = value => (typeof value === 'number' || typeof value === 'string' && value.trim() !== '') && Number.isFinite(Number(value)) ? Number(value) : null;
       for (const [key, quota] of Object.entries(value?.quotas || {})) {
@@ -320,7 +444,9 @@
     };
     const persist = async () => {
       if (!editing || saving) return;
-      if (input.value === (dates[id] || '') && !expiryLoadError) { finish(); message(''); return; }
+      if (input.value === (dates[id] || '')) {
+        finish(); message(expiryLoadError ? 'Không tải được ghi chú đã lưu.' : '', expiryLoadError); return;
+      }
       const draft = input.value;
       saving = true;
       input.disabled = save.disabled = true;
@@ -416,6 +542,8 @@
     const provider = currentProvider();
     if (!provider) return;
     const root = connectionsRoot();
+    if (root && nativeMode && provider === 'codex') tokenControls(root);
+    else document.querySelector('.codex-periods')?.remove();
     const mounted = new Set();
     for (const button of root?.querySelectorAll('button') || []) {
       if (!isEdit(button)) continue;
@@ -467,16 +595,17 @@
         host.append(panel);
         const summary = el('div', '', 'codex-addon-summary');
         summary.append(el('div', '', 'codex-addon-bars'));
-        if (nativeMode) summary.append(inlineExpiry(c.id));
+        if (nativeMode) summary.append(inlineExpiry(c.id), el('div', '', 'codex-tokens'));
         panel.append(summary, el('div', '', 'codex-addon-details'));
       }
       mounted.add(panel);
       panel.querySelector('[data-codex-inline-expiry]')?.sync();
+      if (nativeMode) showTokens(panel.querySelector('.codex-tokens'), c.id);
       const value = quotas.get(c.id)?.value;
       const signature = JSON.stringify(value || null);
-      if (panel.dataset.signature !== signature) {
-        panel.dataset.signature = signature;
-        panel.title = typeof (value?.message || value?.error) === 'string' ? value.message || value.error : '';
+      if (panelSignatures.get(panel) !== signature) {
+        panelSignatures.set(panel, signature);
+        panel.title = value?.message || value?.error ? 'Quota unavailable' : '';
         const bars = panel.querySelector('.codex-addon-bars');
         bars.replaceChildren();
         for (const key of ['weekly', 'session']) bars.append(quotaMeter(key, value?.quotas?.[key], !value));

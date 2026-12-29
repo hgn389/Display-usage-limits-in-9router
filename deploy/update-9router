@@ -26,21 +26,20 @@ fi
 
 echo "[3/4] Restarting the 9router gateway..."
 if systemctl list-unit-files 9router-start.service --quiet 2>/dev/null && systemctl cat 9router-start.service >/dev/null 2>&1; then
-    screen -S phien_9router -X quit 2>/dev/null || true
-    for _ in $(seq 1 15); do
-        ss -H -ltn '( sport = :9090 )' | grep -q . || break
-        sleep 1
-    done
-    systemctl restart 9router-start.service
+    if [[ -n "${ROUTER_SCREEN_SESSION:-}" ]]; then
+        screen -S "$ROUTER_SCREEN_SESSION" -X quit || exit 1
+    fi
+    systemctl restart 9router-start.service || exit 1
     ok=0
     for _ in $(seq 1 60); do
-        if curl -fsS --max-time 2 http://127.0.0.1:9090/api/health >/dev/null 2>&1; then ok=1; break; fi
+        if curl -fsS --max-time 2 "${UPSTREAM:-http://127.0.0.1:9090}/api/health" >/dev/null 2>&1; then ok=1; break; fi
         sleep 2
     done
     if [ "$ok" = 1 ]; then
-        echo "    Gateway is back on port 9090 (9router $new)."
+        echo "    Gateway is responding to health checks."
     else
         echo "    WARNING: gateway not ready after 2 minutes. Check: journalctl -u 9router-start.service" >&2
+        exit 1
     fi
 else
     echo "    No 9router-start.service found - restart 9router the way you normally run it."

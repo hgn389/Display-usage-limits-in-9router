@@ -51,7 +51,7 @@ export async function checkUpdate(root = here, fetcher = fetch) {
   if (!newer) return { current, available: false, message: 'Up to date' };
   if (!asset) return { current, available: false, message: `Release v${version} has no update package` };
   const expected = `https://github.com/${repository}/releases/download/${encodeURIComponent(release.tag_name)}/${asset.name}`;
-  if (asset.browser_download_url !== expected || asset.size > maxBytes) throw new Error('Invalid update asset');
+  if (asset.browser_download_url !== expected || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > maxBytes || !/^sha256:[a-f0-9]{64}$/.test(asset.digest || '')) throw new Error('Invalid update asset');
   return { current, version, releaseId: release.id, available: true, url: expected, digest: asset.digest || null, message: `Update v${version} available` };
 }
 
@@ -79,7 +79,9 @@ export async function createBundle(root = here) {
   const version = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
   const files = [];
   for (const name of releaseFiles) {
-    const bytes = await readFile(path.join(root, name));
+    const source = path.join(root, name);
+    if (!(await lstat(source)).isFile()) throw new Error(`Release input must be a regular file: ${name}`);
+    const bytes = await readFile(source);
     files.push({ path: name, sha256: sha256(bytes), content: bytes.toString('base64') });
   }
   const bundle = { schema: 1, repository, version, files };

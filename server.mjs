@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile, mkdir, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream';
@@ -7,7 +8,7 @@ import { validDate } from './validation.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const upstream = new URL(process.env.UPSTREAM || 'http://127.0.0.1:9090');
-if (upstream.protocol !== 'http:') throw new Error('UPSTREAM must use HTTP on a trusted local network');
+if (upstream.protocol !== 'http:' || upstream.username || upstream.password) throw new Error('UPSTREAM must use trusted local HTTP without credentials');
 const dataDir = process.env.DATA_DIR || path.join(root, 'data');
 const dataFile = path.join(dataDir, 'expiry.json');
 let pending = Promise.resolve();
@@ -25,7 +26,7 @@ async function authorized(req) {
   });
   if (!result.ok) return false;
   const status = await result.json();
-  return status.authenticated === true || status.requireLogin === false;
+  return status.authenticated === true;
 }
 async function addon(req, res, url) {
   if (url.pathname === '/__codex_addon/client.js' && req.method === 'GET') {
@@ -42,13 +43,14 @@ async function addon(req, res, url) {
     return json(res, 403, { error: 'Same-origin request required' });
   }
   let body = '';
+  req.setEncoding('utf8');
   for await (const chunk of req) {
     body += chunk;
     if (Buffer.byteLength(body) > 4096) return json(res, 413, { error: 'Payload too large' });
   }
   let value;
   try { value = JSON.parse(body); } catch { return json(res, 400, { error: 'Invalid JSON' }); }
-  if (!/^[\w-]{1,128}$/.test(value.id || '') || !validDate(value.expiry)) {
+  if (typeof value?.id !== 'string' || !/^[\w-]{1,128}$/.test(value.id) || Object.hasOwn(Object.prototype, value.id) || !validDate(value.expiry)) {
     return json(res, 400, { error: 'Invalid connection ID or date' });
   }
   const operation = pending.then(async () => {
@@ -56,24 +58,26 @@ async function addon(req, res, url) {
     if (value.expiry) values[value.id] = value.expiry;
     else delete values[value.id];
     await mkdir(dataDir, { recursive: true, mode: 0o700 });
-    await writeFile(`${dataFile}.tmp`, JSON.stringify(values, null, 2), { mode: 0o600 });
-    await rename(`${dataFile}.tmp`, dataFile);
+    const temporary = `${dataFile}.${randomUUID()}.tmp`;
+    await writeFile(temporary, JSON.stringify(values, null, 2), { mode: 0o600, flag: 'wx' });
+    await rename(temporary, dataFile);
   });
   pending = operation.catch(() => {});
   await operation;
   json(res, 200, { ok: true });
 }
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://addon.local');
+  const url = URL.parse(req.url, 'http://addon.local');
+  if (!url || url.origin !== 'http://addon.local' || !req.url.startsWith('/') || url.pathname.startsWith('//')) return json(res, 400, { error: 'Invalid path' });
   if (url.pathname.startsWith('/__codex_addon/')) {
     try { await addon(req, res, url); }
     catch { if (!res.headersSent) json(res, 502, { error: 'Addon storage or authentication unavailable' }); else res.destroy(); }
     return;
   }
   const headers = { ...req.headers, host: upstream.host, 'accept-encoding': 'identity' };
-  delete headers['x-9r-cli-token'];
-  delete headers['x-forwarded-for'];
-  delete headers['x-real-ip'];
+  for (const name of Object.keys(headers)) {
+    if (/^(?:x-9r-|x-forwarded-|forwarded$|x-real-ip$|x-middleware-)/.test(name)) delete headers[name];
+  }
   headers['x-forwarded-for'] = req.socket.remoteAddress;
   const target = new URL(upstream);
   target.pathname = url.pathname;

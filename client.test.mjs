@@ -55,6 +55,7 @@ test('switching between Codex and Antigravity immediately refreshes and isolates
     let data;
     if (url === '/api/providers') data = { connections: accounts };
     else if (String(url).endsWith('/__codex_addon/expiry')) { noteReads++; data = {}; }
+    else if (url.includes('/tokens?')) data = { rows: [] };
     else {
       usageReads.push(url);
       data = url.endsWith('/ag1') ? { quotas: { gemini_weekly: { displayName: 'Gemini (Weekly)', remainingPercentage: 35 } } } : { quotas: { session: { remaining: 70 }, weekly: { remaining: 60 } } };
@@ -78,6 +79,35 @@ test('switching between Codex and Antigravity immediately refreshes and isolates
     assert.equal(document.querySelector('[data-codex-quota]').dataset.codexQuota, 'cx1');
     assert.equal(noteReads, 2);
     assert.deepEqual(usageReads, ['/api/usage/cx1', '/api/usage/ag1', '/api/usage/cx1']);
+  } finally { dom.window.close(); }
+});
+test('one Codex period selector updates both accounts by ID, distinguishing zero from missing', async () => {
+  const html = `<section><h2>Connections</h2><div><label>Select All</label></div>${accountRow('a@test','A','a')}${accountRow('b@test','B','b')}</section>`;
+  const periods = [];
+  const dom = await setup(undefined, undefined, html, nativeSource(script), async url => {
+    let data = {};
+    if (url === '/api/providers') data.connections = ['a','b'].map(id => ({ id, email: `${id}@test`, provider: 'codex' }));
+    if (url.includes('/tokens?')) {
+      periods.push(new URL(url).searchParams.get('period'));
+      data.rows = [{ connectionId: 'b', input: 1230000, output: 0 }];
+      if (periods.at(-1) === 'week') data.rows.push({ connectionId: 'a', input: 45, output: 6 });
+    }
+    return { ok: true, json: async () => data };
+  });
+  try {
+    const doc = dom.window.document;
+    assert.equal(doc.querySelectorAll('.codex-periods').length, 1);
+    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN—OUT—');
+    assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN1.23MOUT0');
+    doc.querySelector('[data-period=week]').click(); await pause();
+    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN45OUT6');
+    assert.deepEqual(periods, ['today', 'week']);
+    doc.querySelector('[data-period=since]').click();
+    const time = doc.querySelector('input[type=time]');
+    time.value = '03:15'; time.form.requestSubmit(); await pause();
+    assert.equal(periods.at(-1), 'since');
+    assert.equal(doc.querySelector('[aria-pressed=true]').textContent, 'Từ 03:15 hôm nay');
+    assert.equal(time.form.hidden, true);
   } finally { dom.window.close(); }
 });
 test('mounts quota once, adds expiry to native modal, saves after email', async () => {
@@ -434,7 +464,8 @@ test('refresh replaces quota and stale errors without duplicating bars', async (
   const dom = await setup(undefined, () => value);
   try {
     const { document } = dom.window;
-    assert.equal(document.querySelector('[data-codex-quota]').title, value.message);
+    assert.equal(document.querySelector('[data-codex-quota]').title, 'Quota unavailable');
+    assert.ok(!document.querySelector('[data-codex-quota]').outerHTML.includes(value.message));
     value = { quotas: { session: { remaining: 150 }, weekly: { used: 120 } } };
     document.querySelector('[data-codex-quota] button').click();
     await pause();

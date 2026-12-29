@@ -4,7 +4,7 @@
 
 ![Giao diện dashboard OpenAI Codex](https://raw.githubusercontent.com/hgn389/Display-usage-limits-in-9router/main/images/OpenAI%20Codex.png)
 
-Phiên bản **v1.0.2** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
+Phiên bản **v1.0.3** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
 
 Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 `/dashboard/providers/codex`. Không cần cài tiện ích trình duyệt hoặc đổi cổng dashboard.
@@ -12,12 +12,15 @@ Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 ## Tính năng
 
 - Thanh **Weekly** bên trái, **5h** ở giữa và **End date:** bên phải.
+- Ở chế độ native, chọn **Hôm nay / 7 ngày / Toàn bộ / Chọn ngày…** cạnh Select All để xem **IN / OUT** cho từng kết nối Codex. Tính từ 00:00 UTC+7; 7 ngày gồm hôm nay và 6 ngày trước. Để trống ngày kết thúc nếu chỉ xem một ngày. Rê chuột xem số chính xác; `—` là thiếu dữ liệu. Lựa chọn được lưu trên trình duyệt.
+- Chọn **Từ giờ…** → nhập giờ, phút → **Áp dụng** để tính từ giờ đã chọn hôm nay (UTC+7) đến hiện tại. Sang ngày mới, bộ lọc giữ nguyên giờ và báo **Chưa đến giờ bắt đầu** cho đến mốc đó.
+- Thống kê cần Node.js 22.13+ có `node:sqlite` và quyền đọc cơ sở dữ liệu 9router (mặc định `~/.9router/db/data.sqlite` của tài khoản chạy addon, có thể đặt `ROUTER_USAGE_DB`). Chỉ đọc `promptTokens` và `completionTokens` trong lịch sử còn lưu theo ID kết nối, không cộng thêm cache. Nếu không đọc được, ghi chú và quota vẫn dùng được.
 - Trang `/dashboard/providers/antigravity` hiển thị dòng quota ngắn dưới email từng tài khoản: phần trăm còn lại và đếm ngược reset theo nhóm model/cửa sổ mà 9router trả về, tự cập nhật khoảng 30 giây/lần.
 - Hiện phần trăm còn lại, đếm ngược reset và giờ reset cho 5h. Rê chuột để xem đầy đủ ngày giờ theo múi giờ trình duyệt.
 - Phần trăm và giờ reset chuyển mượt qua 5 màu, lặp lại mỗi 10 giây. Đếm ngược reset giữ màu xanh lá; dấu chấm tròn nhỏ ngăn cách thời gian còn lại và giờ reset, ví dụ `4h 29m · 09:32`.
 - Tự cập nhật khoảng **30 giây/lần** khi tab Codex hiển thị, tối đa hai request quota đồng thời. Tab ẩn sẽ tạm dừng; quay lại sẽ cập nhật nếu đã đến hạn.
 - End date là **ghi chú text tự do**, ví dụ `ngày 24 hết gói Plus`. Nhấn nút bút trong ô vuông để sửa. Bấm **Save**, Enter hoặc nhấp ra ngoài để lưu; Escape để hủy. Không kiểm tra ngày và không tự vô hiệu hóa tài khoản.
-- Ghi chú lưu trong file **`data/package-expiry.json`** riêng của addon, theo ID kết nối. Addon không cần SQLite hay database.
+- Ghi chú lưu trong file **`data/package-expiry.json`** riêng của addon, theo ID kết nối.
 - Nút **Check Update** dưới End date kiểm tra bản Release đã công bố trên GitHub. Có bản mới hợp lệ sẽ hiện **Install update vX.Y.Z**; chỉ cài khi người quản trị bấm nút.
 
 Dữ liệu quota thiếu sẽ hiện unavailable, không đoán thành 0% hoặc 100%. Đọc quota
@@ -26,7 +29,7 @@ chỉ dùng API usage sẵn có, không gửi prompt đến model hoặc đổi 
 
 ## Yêu cầu
 
-- Node.js **22+**, Git và 9router đã chạy.
+- Node.js **22.13+** có `node:sqlite`, Git và 9router đã bật đăng nhập dashboard. API addon yêu cầu phiên đã xác thực kể cả khi dashboard cho phép truy cập ẩn danh.
 - Phần gắn giao diện được phát triển theo **9router 0.5.99**. Đường dẫn mặc định của bản cài global là `/usr/lib/node_modules/9router/app`; có thể truyền đường dẫn khác cho công cụ cài.
 - Quyền ghi một file JavaScript giao diện trong package đã cài. Không cần restart 9router, đổi cổng inference hoặc sửa database 9router.
 - Trình duyệt phải truy cập được dịch vụ addon cổng **9092**, cùng hostname với dashboard. Cấu hình hiện tại dùng HTTP trong mạng tin cậy; HTTPS/TLS cần cấu hình tích hợp riêng.
@@ -132,7 +135,7 @@ dịch vụ addon được lưu riêng nên không cần cài lại addon. Sau k
 lưu `.native-ui/`, rồi chuẩn bị và áp dụng bản vá cho package mới:
 
 ```sh
-cp -a .native-ui .native-ui-before-router-upgrade
+mv .native-ui ".native-ui-before-router-upgrade-$(date +%s)"
 node native-ui.mjs prepare
 node native-ui.mjs apply
 ```
@@ -160,7 +163,7 @@ sudo ROUTER_APP_DIR=/đường/dẫn/9router/app deploy/install.sh
 | `9router-codex-patch.path` | Bắn kiểm tra vá trong vài giây mỗi khi npm thay package 9router |
 | `9router-codex-patch.timer` | Dự phòng: kiểm tra mỗi 30 phút và 5 phút sau khi boot |
 
-Script tự nhận diện phiên bản 9router mới: xoá `.native-ui/` cũ, `prepare` backup
+Script tự nhận diện phiên bản 9router mới: lưu trữ `.native-ui/` cũ, `prepare` backup
 mới theo package vừa cài rồi `apply`. Nếu `prepare` báo giao diện provider không
 nhận diện được, script thoát với thông báo rõ ràng; bấm **Check Update** trong
 dashboard để lấy bản addon tương thích trước. Trình duyệt vẫn cần **Ctrl+F5 một

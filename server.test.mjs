@@ -11,7 +11,7 @@ test('proxy injects only HTML and authenticates isolated date storage', async ()
   const mock = http.createServer((req, res) => {
     if (req.url === '/api/auth/status') {
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ requireLogin: true, authenticated: req.headers.cookie === 'session=test' }));
+      res.end(JSON.stringify({ requireLogin: false, authenticated: req.headers.cookie === 'session=test' }));
     } else if (req.url === '/stream') { res.setHeader('content-type', 'text/event-stream'); res.end('data: test\n\n'); }
     else { res.setHeader('content-type', 'text/html'); res.end('<html><body>Dashboard</body></html>'); }
   });
@@ -30,6 +30,8 @@ test('proxy injects only HTML and authenticates isolated date storage', async ()
     assert.equal((await put({ id: 'c1', expiry: '2026-12-31' })).status, 200);
     assert.deepEqual(await (await fetch(`${base}/__codex_addon/expiry`, { headers })).json(), { c1: '2026-12-31' });
     assert.equal((await put({ id: 'c1', expiry: '2026-02-30' })).status, 400);
+    assert.equal((await put(null)).status, 400);
+    assert.equal((await put({ id: ['c1'], expiry: '' })).status, 400);
     assert.equal((await put({ id: 'c1', expiry: '' }, { origin: 'http://attacker.test' })).status, 403);
     assert.equal((await put({ id: 'c1', expiry: '' })).status, 200);
     assert.deepEqual(await (await fetch(`${base}/__codex_addon/expiry`, { headers })).json(), {});

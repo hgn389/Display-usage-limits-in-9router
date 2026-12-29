@@ -42,6 +42,8 @@ test('release checks handle no release, current version, missing package, and wr
   release.assets = [{ name: '9router-addon-v1.1.0.json', browser_download_url: 'https://attacker.test/payload', size: 100 }];
   fixture = Response.json(release); await assert.rejects(checkUpdate(root, fetcher), /Invalid update asset/);
   release.assets[0].browser_download_url = `https://github.com/${repository}/releases/download/v1.1.0/9router-addon-v1.1.0.json`;
+  fixture = Response.json(release); await assert.rejects(checkUpdate(root, fetcher), /Invalid update asset/);
+  release.assets[0].digest = `sha256:${'0'.repeat(64)}`;
   fixture = Response.json(release); assert.equal((await checkUpdate(root, fetcher)).available, true);
   release.prerelease = true; fixture = Response.json(release); await assert.rejects(checkUpdate(root, fetcher), /Invalid published release/);
 });
