@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         9router Codex Connections Addon
 // @namespace    9router-codex-addon
-// @version      1.0.3
+// @version      1.0.4
 // @description  Codex quota, compact Antigravity quota and administrator notes
 // @match        http://localhost:9090/*
 // @grant        none
@@ -79,11 +79,34 @@
     .codex-addon-error{color:#e97575}
     .codex-addon-antigravity{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px;line-height:1.7;margin-top:3px;color:inherit;opacity:.8}
     @media(max-width:640px){.codex-addon-summary:has(.codex-addon-inline-expiry){grid-template-columns:repeat(2,minmax(0,1fr))}.codex-addon-inline-expiry{grid-column:1/-1}}
-    .codex-addon-quota:has(.codex-tokens){max-width:880px;container-type:inline-size}
-    .codex-tokens{display:grid;grid-template-columns:auto auto;gap:2px 14px;justify-content:start;align-self:center;font-variant-numeric:tabular-nums;padding-left:16px;border-left:1px solid #71809655}
+    .codex-addon-quota:has(.codex-tokens){max-width:960px;container:codex-panel / inline-size;margin:4px 0 0;gap:0;line-height:1.35}
+    .codex-addon-summary:has(.codex-tokens){align-items:center;gap:6px 12px}
+    .codex-tokens{display:grid;grid-template-columns:auto auto;gap:0 10px;justify-content:start;align-items:baseline;font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap;padding-left:12px;border-left:1px solid #71809655}
     .codex-tokens b{text-align:right}.codex-tokens span{opacity:.75;font-size:11px}
-    @container (max-width:560px){.codex-tokens{grid-column:1/-1;padding:0;border:0}}
-    @container (min-width:561px){.codex-addon-summary:has(.codex-tokens){grid-template-columns:minmax(60px,1fr) minmax(60px,1fr) minmax(160px,1.3fr) minmax(110px,1fr)}}
+    .codex-tokens .cached{color:#0369a1}.codex-tokens .uncached{color:#b45309}.codex-tokens .output{color:#15803d}
+    .dark .codex-tokens .cached{color:#7dd3fc}.dark .codex-tokens .uncached{color:#fdba74}.dark .codex-tokens .output{color:#4ade80}
+    /* Share the native identity column's height without moving React-owned nodes. */
+    .flex.flex-1:has(>div>.codex-addon-quota .codex-tokens){container:codex-account / inline-size}
+    @container codex-account (min-width:800px){
+      div:has(>.codex-addon-quota .codex-tokens){display:grid;grid-template-columns:minmax(190px,26%) minmax(0,1fr);column-gap:16px;grid-auto-rows:max-content;align-content:center}
+      div:has(>.codex-addon-quota .codex-tokens)>:not(.codex-addon-quota){grid-column:1;min-width:0}
+      div:has(>.codex-addon-quota .codex-tokens)>p{white-space:normal;overflow-wrap:anywhere}
+      .codex-addon-quota:has(.codex-tokens){grid-column:2;grid-row:1 / span 4;align-self:center;margin:0}
+    }
+    @container codex-panel (min-width:520px){
+      .codex-addon-summary:has(.codex-tokens){grid-template-columns:minmax(108px,1fr) minmax(116px,1fr) minmax(128px,1.1fr) minmax(128px,.85fr)}
+    }
+    @container codex-panel (width < 520px){
+      .codex-addon-summary:has(.codex-tokens){grid-template-columns:repeat(2,minmax(0,1fr))}
+      .codex-addon-summary:has(.codex-tokens) .codex-addon-inline-expiry{grid-column:1}
+      .codex-tokens{padding:0;border:0}
+    }
+    @container codex-panel (width < 300px){
+      .codex-addon-summary:has(.codex-tokens) .codex-addon-inline-expiry,.codex-tokens{grid-column:1/-1}
+    }
+    @container codex-panel (225px <= width < 300px) or (450px <= width < 520px){
+      .codex-tokens{grid-template-columns:auto auto auto auto;column-gap:6px;justify-content:space-between}
+    }
     .codex-periods,.codex-periods form{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
     .codex-periods{margin-left:auto;justify-content:flex-end}
     .codex-periods button,.codex-periods input{margin:0;text-decoration:none;border:1px solid #71809666;border-radius:6px;padding:3px 8px;font:inherit}
@@ -204,14 +227,22 @@
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
   function showTokens(box, id) {
     const row = totals.get(id);
-    const signature = JSON.stringify([row?.input, row?.output]);
+    const signature = JSON.stringify([row?.input, row?.cached, row?.output]);
     if (box.dataset.values === signature) return;
     box.dataset.values = signature; box.replaceChildren();
-    for (const [label, count] of [['IN', row?.input], ['OUT', row?.output]]) {
+    const hasCache = Number.isSafeInteger(row?.input) && Number.isSafeInteger(row?.cached)
+      && row.cached >= 0 && row.cached <= row.input;
+    for (const [label, count, kind, description] of [
+      ['IN', row?.input, 'input', 'Tổng token đầu vào, gồm cả cache'],
+      ['CACHE', hasCache ? row.cached : null, 'cached', 'Token đầu vào được tái sử dụng'],
+      ['IN thực', hasCache ? row.input - row.cached : null, 'uncached', 'Token đầu vào không cache (IN − CACHE)'],
+      ['OUT', row?.output, 'output', 'Token đầu ra']
+    ]) {
       const valid = Number.isSafeInteger(count) && count >= 0;
-      const value = el('b', valid ? compact.format(count) : '—');
-      value.title = valid ? `${count.toLocaleString('vi-VN')} tokens` : 'Chưa có dữ liệu';
-      box.append(el('span', label), value);
+      const value = el('b', valid ? compact.format(count) : '—', valid ? kind : '');
+      const name = el('span', label);
+      name.title = value.title = `${description}: ${valid ? count.toLocaleString('vi-VN') : 'Chưa đủ dữ liệu'}`;
+      box.append(name, value);
     }
   }
   async function saveDate(id, expiry) {

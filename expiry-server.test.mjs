@@ -53,7 +53,7 @@ test('native expiry storage checks CORS and dashboard auth, persists concurrent 
     assert.equal((await fetch(tokens + 'custom&from=2020-02-30', { headers })).status, 400);
     const stats = async period => (await (await fetch(tokens + period, { headers })).json()).rows;
     assert.deepEqual(await stats('custom&from=2020-01-02'), [
-      { connectionId: 'c1', input: 150, output: 5 }, { connectionId: 'c2', input: 0, output: 5 }
+      { connectionId: 'c1', input: 150, cached: null, output: 5 }, { connectionId: 'c2', input: 0, cached: null, output: 5 }
     ]);
     assert.equal((await stats('all'))[0].input, 161);
     for (const time of ['', '24:00', '12:60', '03:00:30']) {
@@ -62,14 +62,22 @@ test('native expiry storage checks CORS and dashboard auth, persists concurrent 
     const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
     const start = Date.parse(`${today}T03:00:00+07:00`);
     const writer = new DatabaseSync(usage);
-    const add = writer.prepare("INSERT INTO usageHistory VALUES (?, 'codex', 'c1', ?, 1)");
+    writer.exec(`ALTER TABLE usageHistory ADD COLUMN tokens TEXT;
+      UPDATE usageHistory SET tokens = json_object('cached_tokens', promptTokens / 2);`);
+    const custom = () => stats('custom&from=2020-01-02');
+    assert.deepEqual((await custom()).map(row => row.cached), [75, 0]);
+    for (const invalid of [null, 'broken', '{}', '{"cached_tokens":51}', '{"cached_tokens":-1}', '{"cached_tokens":"2"}']) {
+      writer.prepare('UPDATE usageHistory SET tokens=? WHERE promptTokens=50').run(invalid);
+      assert.deepEqual((await custom())[0], { connectionId: 'c1', input: 150, cached: null, output: 5 });
+    }
+    const add = writer.prepare("INSERT INTO usageHistory VALUES (?, 'codex', 'c1', ?, 1, NULL)");
     add.run(new Date(start - 1).toISOString(), 11);
     add.run(new Date(start).toISOString(), 20);
     writer.close();
     assert.deepEqual(await stats('since&time=00:00'), await stats('today'));
     const since = await (await fetch(tokens + 'since&time=03:00', { headers })).json();
     if (Date.now() < start) assert.deepEqual(since, { rows: [], waiting: true });
-    else assert.deepEqual(since.rows, [{ connectionId: 'c1', input: 20, output: 1 }]);
+    else assert.deepEqual(since.rows, [{ connectionId: 'c1', input: 20, cached: null, output: 1 }]);
     assert.equal((await fetch(versionUrl, { headers: { origin } })).status, 401);
     const metadata = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
     assert.equal((await (await fetch(versionUrl, { headers })).json()).version, metadata.version);

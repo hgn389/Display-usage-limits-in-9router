@@ -46,9 +46,20 @@ async function tokenTotals(params, json) {
   try {
     const { DatabaseSync } = await import('node:sqlite');
     db = new DatabaseSync(usageDb, { readOnly: true });
-    const rows = db.prepare(`SELECT connectionId, SUM(promptTokens) AS input, SUM(completionTokens) AS output
+    // Older schemas can still provide IN and OUT without a tokens JSON column.
+    const hasTokens = db.prepare("SELECT 1 FROM pragma_table_info('usageHistory') WHERE name = 'tokens'").get();
+    const cache = hasTokens ? `CASE WHEN json_valid(tokens) THEN
+      CASE WHEN json_type(tokens, '$.cached_tokens') = 'integer'
+        AND json_extract(tokens, '$.cached_tokens') BETWEEN 0 AND promptTokens
+        THEN json_extract(tokens, '$.cached_tokens') END END` : 'NULL';
+    // Never subtract a partial cache sum from the full input total.
+    const rows = db.prepare(`WITH usage AS (
+      SELECT connectionId, promptTokens, completionTokens, ${cache} AS cached
       FROM usageHistory WHERE provider = 'codex' AND timestamp >= ? AND timestamp < ?
       AND connectionId IN (SELECT id FROM providerConnections WHERE provider = 'codex')
+      ) SELECT connectionId, SUM(promptTokens) AS input, SUM(completionTokens) AS output,
+        CASE WHEN COUNT(cached) = COUNT(*) THEN SUM(cached) END AS cached
+      FROM usage
       GROUP BY connectionId`).all(new Date(start).toISOString(), new Date(end).toISOString());
     return json(200, { rows });
   } catch { return json(503, { error: 'Token history unavailable' }); }

@@ -89,18 +89,20 @@ test('one Codex period selector updates both accounts by ID, distinguishing zero
     if (url === '/api/providers') data.connections = ['a','b'].map(id => ({ id, email: `${id}@test`, provider: 'codex' }));
     if (url.includes('/tokens?')) {
       periods.push(new URL(url).searchParams.get('period'));
-      data.rows = [{ connectionId: 'b', input: 1230000, output: 0 }];
-      if (periods.at(-1) === 'week') data.rows.push({ connectionId: 'a', input: 45, output: 6 });
+      data.rows = [{ connectionId: 'b', input: 859271, cached: periods.at(-1) === 'week' ? null : 800000, output: 0 }];
+      if (periods.at(-1) === 'week') data.rows.push({ connectionId: 'a', input: 45, cached: 0, output: 6 });
     }
     return { ok: true, json: async () => data };
   });
   try {
     const doc = dom.window.document;
     assert.equal(doc.querySelectorAll('.codex-periods').length, 1);
-    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN—OUT—');
-    assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN1.23MOUT0');
+    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN—CACHE—IN thực—OUT—');
+    assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN859.27KCACHE800KIN thực59.27KOUT0');
+    assert.match(doc.querySelector('#b .uncached').title, /59\.271/);
     doc.querySelector('[data-period=week]').click(); await pause();
-    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN45OUT6');
+    assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN45CACHE0IN thực45OUT6');
+    assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN859.27KCACHE—IN thực—OUT0');
     assert.deepEqual(periods, ['today', 'week']);
     doc.querySelector('[data-period=since]').click();
     const time = doc.querySelector('input[type=time]');
