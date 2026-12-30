@@ -461,7 +461,58 @@ test('inline reset countdown shows session clock, weekly duration, and updates w
   } finally { dom.window.close(); }
 });
 
-test('refresh replaces quota and stale errors without duplicating bars', async () => {
+test('transient double reset keeps both percentages and clocks until usage recovers', async () => {
+  let now = Date.now();
+  const reading = (weekly, session, days, hours) => ({ quotas: {
+    weekly: { used: 100 - weekly, remaining: weekly, resetAt: new Date(now + days * 86400000).toISOString() },
+    session: { used: 100 - session, remaining: session, resetAt: new Date(now + hours * 3600000).toISOString() }
+  } });
+  let value = reading(43, 25, 5, 2);
+  const dom = await setup(undefined, undefined, markup, nativeSource(script), async url => ({ ok: true, json: async () =>
+    url === '/api/providers' ? { connections: [{ id: 'a', provider: 'codex', email: 'a@example.test' }] } :
+    url.startsWith('/api/usage/') ? value : { rows: [] } }));
+  try {
+    const { document } = dom.window;
+    dom.window.Date.now = () => now;
+    const next = async result => {
+      value = result; now += 31000;
+      document.dispatchEvent(new dom.window.Event('visibilitychange')); await pause();
+    };
+    const bars = () => [...document.querySelectorAll('[role=progressbar]')].map(b => b.getAttribute('aria-valuenow'));
+    const clocks = () => [...document.querySelectorAll('[data-codex-reset-at]')].map(b => b.dataset.codexResetAt);
+    const original = clocks();
+    assert.deepEqual(bars(), ['43', '25']);
+    await next(reading(100, 100, 7, 5));
+    assert.deepEqual(bars(), ['43', '25']); assert.deepEqual(clocks(), original);
+    assert.match(document.querySelector('.codex-addon-bars').textContent, /xác minh/);
+    await next(reading(100, 100, 7, 5)); // Moving reset times are not corroboration.
+    assert.deepEqual(bars(), ['43', '25']);
+    await next(reading(42, 23, 5, 2));
+    assert.deepEqual(bars(), ['42', '23']);
+    assert.doesNotMatch(document.querySelector('.codex-addon-bars').textContent, /xác minh/);
+    const reset = reading(100, 100, 7, 5);
+    await next(reset); assert.deepEqual(bars(), ['42', '23']);
+    await next(reset); assert.deepEqual(bars(), ['100', '100']);
+    assert.notDeepEqual(clocks(), original);
+  } finally { dom.window.close(); }
+});
+
+test('does not show a double full reading on cold start; permits an on-time session reset', async () => {
+  const now = Date.now();
+  let value = { quotas: { weekly: { used: 0 }, session: { used: 0 } } };
+  const dom = await setup(undefined, () => value);
+  try {
+    const { document } = dom.window;
+    assert.equal(document.querySelectorAll('[aria-valuenow]').length, 0);
+    value = { quotas: { weekly: { remaining: 35 }, session: { remaining: 2, resetAt: new Date(now - 1000).toISOString() } } };
+    document.querySelector('[data-codex-quota] button').click(); await pause();
+    value = { quotas: { weekly: { remaining: 34 }, session: { used: 0, resetAt: new Date(now + 18000000).toISOString() } } };
+    document.querySelector('[data-codex-quota] button').click(); await pause();
+    assert.equal(document.querySelector('[data-codex-window=session] [role=progressbar]').getAttribute('aria-valuenow'), '100');
+  } finally { dom.window.close(); }
+});
+
+test('refresh rejects out-of-range quota without duplicating bars', async () => {
   let value = { message: 'Temporarily unavailable' };
   const dom = await setup(undefined, () => value);
   try {
@@ -473,8 +524,7 @@ test('refresh replaces quota and stale errors without duplicating bars', async (
     await pause();
     assert.equal(document.querySelector('[data-codex-quota]').title, '');
     assert.equal(document.querySelectorAll('[role=progressbar]').length, 2);
-    assert.equal(document.querySelector('[data-codex-window=session] [role=progressbar]').getAttribute('aria-valuenow'), '100');
-    assert.equal(document.querySelector('[data-codex-window=weekly] [role=progressbar]').getAttribute('aria-valuenow'), '0');
+    assert.equal(document.querySelectorAll('[role=progressbar][aria-valuenow]').length, 0);
     assert.equal(document.querySelector('[data-codex-quota] button').disabled, false);
   } finally { dom.window.close(); }
 });

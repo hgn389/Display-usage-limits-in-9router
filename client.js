@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         9router Codex Connections Addon
 // @namespace    9router-codex-addon
-// @version      1.0.4
+// @version      1.0.5
 // @description  Codex quota, compact Antigravity quota and administrator notes
 // @match        http://localhost:9090/*
 // @grant        none
@@ -25,6 +25,7 @@
   let loadedProvider = null;
   const currentProvider = () => /^\/dashboard\/providers\/(codex|antigravity)\/?$/.exec(location.pathname)?.[1] || null;
   const quotas = new Map();
+  const quotaRequests = new Map();
   const watched = new WeakSet();
   const panelSignatures = new WeakMap();
   const labels = { session: '5h', weekly: 'Weekly', review_session: 'Review 5h', review_weekly: 'Review weekly', spark_session: 'Spark 5h', spark_weekly: 'Spark weekly' };
@@ -289,9 +290,41 @@
     } catch { console.warn('[Codex addon] Unable to load metadata'); }
     finally { loading = false; scheduleLoad(); }
   }
+  function codexSnapshot(previous, value) {
+    const now = Date.now();
+    const windows = ['weekly', 'session'];
+    const readings = { ...value?.quotas };
+    const bothFull = windows.every(key => remainingPercent(readings[key]) === 100);
+    const pending = {};
+    for (const key of windows) {
+      const next = readings[key];
+      if (remainingPercent(next) !== 100) continue;
+      const old = previous?.value?.quotas?.[key];
+      const prior = remainingPercent(old);
+      const candidate = previous?.pending?.[key];
+      // 9router may normalize a missing used_percent to zero. A single full
+      // reading must not replace a running window or establish two fresh ones.
+      if (!candidate && (prior === 100 || (prior === null ? !bothFull : Date.parse(old.resetAt) <= now))) continue;
+      const reset = Date.parse(next.resetAt);
+      const resetAt = Number.isFinite(reset) ? reset : null;
+      const stable = candidate && (candidate.resetAt === resetAt ||
+        (resetAt !== null && candidate.resetAt !== null && Math.abs(resetAt - candidate.resetAt) <= 5000));
+      if (stable && now - candidate.at >= 10000 && now - candidate.at <= 3 * refreshInterval) continue;
+      const since = candidate?.since ?? now;
+      pending[key] = { since, at: stable && now - candidate.at < 10000 ? candidate.at : now, resetAt };
+      readings[key] = prior !== null && now - since < 3 * refreshInterval && !(Date.parse(old.resetAt) <= now) ? old : null;
+    }
+    return { value: { ...value, quotas: readings }, pending };
+  }
   async function refresh(c) {
-    try { quotas.set(c.id, { value: await api(`/api/usage/${encodeURIComponent(c.id)}`) }); }
-    catch { quotas.set(c.id, { value: { message: 'Quota unavailable' } }); }
+    const request = Symbol();
+    quotaRequests.set(c.id, request);
+    let value;
+    try { value = await api(`/api/usage/${encodeURIComponent(c.id)}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) }); }
+    catch { value = { message: 'Quota unavailable' }; }
+    if (quotaRequests.get(c.id) !== request) return;
+    quotaRequests.delete(c.id);
+    quotas.set(c.id, c.provider === 'codex' ? codexSnapshot(quotas.get(c.id), value) : { value });
     render();
   }
   function identityNodes(row) {
@@ -340,7 +373,8 @@
     const remaining = number(q?.remaining);
     const used = number(q?.used);
     const value = remaining ?? (used === null ? null : 100 - used);
-    return value === null ? null : Math.max(0, Math.min(100, value));
+    if (value === null || value < 0 || value > 100 || (value === 100 && used !== null && used !== 0)) return null;
+    return value;
   }
   function resetTooltip(node, q) {
     if (!q?.resetAt) return;
@@ -363,13 +397,13 @@
       }
     }
   }
-  function quotaMeter(key, q, loading) {
+  function quotaMeter(key, q, loading, checking) {
     const remaining = remainingPercent(q);
     const meter = el('div', '', 'codex-addon-meter');
     meter.dataset.codexWindow = key;
     const label = el('span', `${labels[key]}: `, 'codex-addon-meter-label');
-    if (remaining === null) label.append(loading ? 'Loading...' : 'unavailable');
-    else label.append(el('span', `${remaining.toFixed(0)}%`, 'codex-addon-percentage'), ' remaining');
+    if (remaining === null) label.append(checking ? 'Đang xác minh…' : loading ? 'Loading...' : 'unavailable');
+    else label.append(el('span', remaining < 100 && remaining >= 99.5 ? '<100%' : `${remaining.toFixed(0)}%`, 'codex-addon-percentage'), checking ? ' · xác minh…' : ' remaining');
     if (q?.resetAt && Number.isFinite(new Date(q.resetAt).getTime())) {
       const reset = el('span', '', 'codex-addon-reset');
       reset.dataset.codexResetAt = new Date(q.resetAt).toISOString();
@@ -392,6 +426,11 @@
       track.append(fill);
     }
     resetTooltip(meter, q);
+    if (checking) {
+      const notice = remaining === null ? 'Đang xác minh quota.' : 'Đang hiển thị số liệu trước đó, chờ xác nhận reset.';
+      meter.title = [notice, meter.title].filter(Boolean).join(' ');
+      track.setAttribute('aria-valuetext', notice);
+    }
     meter.append(label, track);
     return meter;
   }
@@ -632,14 +671,14 @@
       mounted.add(panel);
       panel.querySelector('[data-codex-inline-expiry]')?.sync();
       if (nativeMode) showTokens(panel.querySelector('.codex-tokens'), c.id);
-      const value = quotas.get(c.id)?.value;
-      const signature = JSON.stringify(value || null);
+      const { value, pending } = quotas.get(c.id) || {};
+      const signature = JSON.stringify([value, Object.keys(pending || {})]);
       if (panelSignatures.get(panel) !== signature) {
         panelSignatures.set(panel, signature);
         panel.title = value?.message || value?.error ? 'Quota unavailable' : '';
         const bars = panel.querySelector('.codex-addon-bars');
         bars.replaceChildren();
-        for (const key of ['weekly', 'session']) bars.append(quotaMeter(key, value?.quotas?.[key], !value));
+        for (const key of ['weekly', 'session']) bars.append(quotaMeter(key, value?.quotas?.[key], !value, pending?.[key]));
         const details = panel.querySelector('.codex-addon-details'); details.replaceChildren();
         const windows = Object.entries(value?.quotas || {}).filter(([key]) => key !== 'session' && key !== 'weekly');
         const extras = el('div', '', 'codex-addon-extras');
