@@ -497,18 +497,40 @@ test('transient double reset keeps both percentages and clocks until usage recov
   } finally { dom.window.close(); }
 });
 
-test('does not show a double full reading on cold start; permits an on-time session reset', async () => {
+test('shows double full immediately on cold start and permits an on-time session reset', async () => {
   const now = Date.now();
   let value = { quotas: { weekly: { used: 0 }, session: { used: 0 } } };
   const dom = await setup(undefined, () => value);
   try {
     const { document } = dom.window;
-    assert.equal(document.querySelectorAll('[aria-valuenow]').length, 0);
+    assert.equal(document.querySelectorAll('[aria-valuenow="100"]').length, 2);
+    assert.doesNotMatch(document.querySelector('.codex-addon-bars').textContent, /xác minh/);
     value = { quotas: { weekly: { remaining: 35 }, session: { remaining: 2, resetAt: new Date(now - 1000).toISOString() } } };
     document.querySelector('[data-codex-quota] button').click(); await pause();
     value = { quotas: { weekly: { remaining: 34 }, session: { used: 0, resetAt: new Date(now + 18000000).toISOString() } } };
     document.querySelector('[data-codex-quota] button').click(); await pause();
     assert.equal(document.querySelector('[data-codex-window=session] [role=progressbar]').getAttribute('aria-valuenow'), '100');
+  } finally { dom.window.close(); }
+});
+
+test('moving reset times cannot leave a full account stuck verifying', async () => {
+  let now = Date.now();
+  const reading = n => ({ quotas: {
+    weekly: { remaining: n, resetAt: new Date(now + 7 * 86400000).toISOString() },
+    session: { remaining: n, resetAt: new Date(now + 5 * 3600000).toISOString() }
+  } });
+  let value = reading(30);
+  const dom = await setup(undefined, () => value);
+  try {
+    const { document } = dom.window;
+    now = Date.now();
+    dom.window.Date.now = () => now;
+    for (const expected of [30, 30, 100, 100]) {
+      now += 30000; value = reading(100);
+      document.dispatchEvent(new dom.window.Event('visibilitychange')); await pause();
+      assert.equal(document.querySelectorAll(`[aria-valuenow="${expected}"]`).length, 2);
+    }
+    assert.doesNotMatch(document.querySelector('.codex-addon-bars').textContent, /xác minh/);
   } finally { dom.window.close(); }
 });
 

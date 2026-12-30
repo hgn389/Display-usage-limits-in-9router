@@ -11,7 +11,7 @@
 
 </details>
 
-Version **v1.0.5** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
+Version **v1.0.6** · [Tiếng Việt](Readme-vi.md) · [Installation reference](INSTALL.txt)
 
 Adds Codex usage bars and administrator notes to the existing 9router dashboard:
 `/dashboard/providers/codex`. The native integration uses the existing dashboard
@@ -20,7 +20,7 @@ port; no browser extension is required.
 ## Features
 
 - **Weekly** on the left, **5h** next, and **End date:** on the right.
-- Unexpected jumps to 100% are checked against the next refresh. While **xác minh…** (verifying) appears, the bars show the previous reading and reset time if still valid. If both bars start at 100%, the first reading also needs confirmation.
+- Initial readings display immediately, even when both bars are full. Unexpected jumps to 100% before a known reset show the previous values with **xác minh…** (verifying). If reset times keep moving, the next full reading after 60 seconds is accepted.
 - **IN** includes **CACHE** (reused input). **IN thực** = IN − CACHE (uncached input, not a quota charge). **OUT** counts output tokens. Missing or invalid `cached_tokens` on any record leaves both cache-related figures unavailable for that connection and period.
 - Native Codex **IN / OUT** totals use retained 9router history by connection ID. Choose today, a start time today, seven calendar days, all history, or custom dates. Days start at midnight UTC+7. The selected start time repeats daily. Hover for exact counts; `—` means no data.
 - Token totals require read access to `~/.9router/db/data.sqlite` under the addon service user, or set `ROUTER_USAGE_DB` to the local 9router database. The addon reads `promptTokens` and `completionTokens` without adding cached tokens again.

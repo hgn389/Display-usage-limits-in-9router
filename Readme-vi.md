@@ -11,7 +11,7 @@
 
 </details>
 
-Phiên bản **v1.0.5** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
+Phiên bản **v1.0.6** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
 
 Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 `/dashboard/providers/codex`. Không cần cài tiện ích trình duyệt hoặc đổi cổng dashboard.
@@ -19,7 +19,7 @@ Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 ## Tính năng
 
 - Thanh **Weekly** bên trái, **5h** ở giữa và **End date:** bên phải.
-- Khi quota bất ngờ tăng lên 100% trước hạn, addon tạm giữ phần trăm và giờ reset cũ nếu còn hiệu lực, kèm nhãn **xác minh…** để chờ lần cập nhật tiếp theo. Nếu lần đầu mở trang cả hai thanh đều báo 100%, addon cũng chờ xác nhận.
+- Lần đầu tải, addon hiển thị ngay số liệu 9router, kể cả khi cả hai thanh đều báo 100%. Nếu quota đang dùng tăng lên 100% trước hạn, addon giữ số cũ kèm nhãn **xác minh…**. Nếu giờ reset liên tục dịch chuyển, addon nhận số 100% ở lần cập nhật vẫn báo đầy sau 60 giây.
 - **IN** là tổng đầu vào, **CACHE** là phần đã tái sử dụng, **IN thực** = IN − CACHE, **OUT** là đầu ra. Nếu một bản ghi thiếu `cached_tokens` hoặc có số liệu cache không hợp lệ, CACHE và IN thực của tài khoản trong khoảng đã chọn hiện `—`. IN thực không phải số quota bị trừ.
 - Ở chế độ native, chọn **Hôm nay / 7 ngày / Toàn bộ / Chọn ngày…** cạnh Select All để xem **IN / OUT** cho từng kết nối Codex. Tính từ 00:00 UTC+7; 7 ngày gồm hôm nay và 6 ngày trước. Để trống ngày kết thúc nếu chỉ xem một ngày. Rê chuột xem số chính xác; `—` là thiếu dữ liệu. Lựa chọn được lưu trên trình duyệt.
 - Chọn **Từ giờ…** → nhập giờ, phút → **Áp dụng** để tính từ giờ đã chọn hôm nay (UTC+7) đến hiện tại. Sang ngày mới, bộ lọc giữ nguyên giờ và báo **Chưa đến giờ bắt đầu** cho đến mốc đó.

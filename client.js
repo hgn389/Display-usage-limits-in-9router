@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         9router Codex Connections Addon
 // @namespace    9router-codex-addon
-// @version      1.0.5
+// @version      1.0.6
 // @description  Codex quota, compact Antigravity quota and administrator notes
 // @match        http://localhost:9090/*
 // @grant        none
@@ -294,7 +294,6 @@
     const now = Date.now();
     const windows = ['weekly', 'session'];
     const readings = { ...value?.quotas };
-    const bothFull = windows.every(key => remainingPercent(readings[key]) === 100);
     const pending = {};
     for (const key of windows) {
       const next = readings[key];
@@ -302,17 +301,17 @@
       const old = previous?.value?.quotas?.[key];
       const prior = remainingPercent(old);
       const candidate = previous?.pending?.[key];
-      // 9router may normalize a missing used_percent to zero. A single full
-      // reading must not replace a running window or establish two fresh ones.
-      if (!candidate && (prior === 100 || (prior === null ? !bothFull : Date.parse(old.resetAt) <= now))) continue;
+      // Only a jump from a known, still-running window needs confirmation.
+      if (prior === null || prior === 100 || !(Date.parse(old.resetAt) > now)) continue;
       const reset = Date.parse(next.resetAt);
       const resetAt = Number.isFinite(reset) ? reset : null;
       const stable = candidate && (candidate.resetAt === resetAt ||
         (resetAt !== null && candidate.resetAt !== null && Math.abs(resetAt - candidate.resetAt) <= 5000));
-      if (stable && now - candidate.at >= 10000 && now - candidate.at <= 3 * refreshInterval) continue;
+      // Unused windows can report a moving resetAt. Bound the wait even then.
       const since = candidate?.since ?? now;
+      if ((stable && now - candidate.at >= 10000) || now - since >= 2 * refreshInterval) continue;
       pending[key] = { since, at: stable && now - candidate.at < 10000 ? candidate.at : now, resetAt };
-      readings[key] = prior !== null && now - since < 3 * refreshInterval && !(Date.parse(old.resetAt) <= now) ? old : null;
+      readings[key] = old;
     }
     return { value: { ...value, quotas: readings }, pending };
   }
@@ -402,7 +401,7 @@
     const meter = el('div', '', 'codex-addon-meter');
     meter.dataset.codexWindow = key;
     const label = el('span', `${labels[key]}: `, 'codex-addon-meter-label');
-    if (remaining === null) label.append(checking ? 'Đang xác minh…' : loading ? 'Loading...' : 'unavailable');
+    if (remaining === null) label.append(loading ? 'Loading...' : 'unavailable');
     else label.append(el('span', remaining < 100 && remaining >= 99.5 ? '<100%' : `${remaining.toFixed(0)}%`, 'codex-addon-percentage'), checking ? ' · xác minh…' : ' remaining');
     if (q?.resetAt && Number.isFinite(new Date(q.resetAt).getTime())) {
       const reset = el('span', '', 'codex-addon-reset');
@@ -427,7 +426,7 @@
     }
     resetTooltip(meter, q);
     if (checking) {
-      const notice = remaining === null ? 'Đang xác minh quota.' : 'Đang hiển thị số liệu trước đó, chờ xác nhận reset.';
+      const notice = 'Đang hiển thị số liệu trước đó, chờ xác nhận reset.';
       meter.title = [notice, meter.title].filter(Boolean).join(' ');
       track.setAttribute('aria-valuetext', notice);
     }
