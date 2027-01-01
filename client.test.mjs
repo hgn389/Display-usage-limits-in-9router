@@ -88,9 +88,9 @@ test('one Codex period selector updates both accounts by ID, distinguishing zero
     let data = {};
     if (url === '/api/providers') data.connections = ['a','b'].map(id => ({ id, email: `${id}@test`, provider: 'codex' }));
     if (url.includes('/tokens?')) {
-      periods.push(new URL(url).searchParams.get('period'));
-      data.rows = [{ connectionId: 'b', input: 859271, cached: periods.at(-1) === 'week' ? null : 800000, output: 0 }];
-      if (periods.at(-1) === 'week') data.rows.push({ connectionId: 'a', input: 45, cached: 0, output: 6 });
+      periods.push(Object.fromEntries(new URL(url).searchParams));
+      data.rows = [{ connectionId: 'b', input: 859271, cached: periods.length > 1 ? null : 800000, output: 0 }];
+      if (periods.length > 1) data.rows.push({ connectionId: 'a', input: 45, cached: 0, output: 6 });
     }
     return { ok: true, json: async () => data };
   });
@@ -100,16 +100,24 @@ test('one Codex period selector updates both accounts by ID, distinguishing zero
     assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN—CACHE—IN thực—OUT—');
     assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN859.27KCACHE800KIN thực59.27KOUT0');
     assert.match(doc.querySelector('#b .uncached').title, /59\.271/);
-    doc.querySelector('[data-period=week]').click(); await pause();
+    assert.equal(doc.querySelectorAll('[data-period]').length, 0);
+    const [from, to] = doc.querySelectorAll('input[type=datetime-local]');
+    from.value = '2020-01-02T03:15'; to.value = '2020-01-03T22:45';
+    from.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    assert.equal(periods.length, 1);
+    from.form.requestSubmit(); await pause();
     assert.equal(doc.querySelector('#a .codex-tokens').textContent, 'IN45CACHE0IN thực45OUT6');
     assert.equal(doc.querySelector('#b .codex-tokens').textContent, 'IN859.27KCACHE—IN thực—OUT0');
-    assert.deepEqual(periods, ['today', 'week']);
-    doc.querySelector('[data-period=since]').click();
-    const time = doc.querySelector('input[type=time]');
-    time.value = '03:15'; time.form.requestSubmit(); await pause();
-    assert.equal(periods.at(-1), 'since');
-    assert.equal(doc.querySelector('[aria-pressed=true]').textContent, 'Từ 03:15 hôm nay');
-    assert.equal(time.form.hidden, true);
+    assert.deepEqual(periods.at(-1), { period: 'range', from: from.value, to: to.value });
+    assert.equal(JSON.parse(dom.window.localStorage.getItem('codex-token-datetime-range')).from, from.value);
+    dom.window.Date.now = () => Date.parse('2026-12-31T17:05:42Z');
+    from.form.querySelector('button[type=button]').click();
+    assert.equal(from.value, '2020-01-02T03:15');
+    assert.equal(to.value, '2027-01-01T00:05');
+    assert.equal(periods.length, 2);
+    assert.match(doc.querySelector('.codex-periods [role=status]').textContent, /Bấm Áp dụng/);
+    to.value = '2020-01-01T00:00'; from.form.requestSubmit(); await pause();
+    assert.equal(periods.length, 2);
   } finally { dom.window.close(); }
 });
 test('mounts quota once, adds expiry to native modal, saves after email', async () => {

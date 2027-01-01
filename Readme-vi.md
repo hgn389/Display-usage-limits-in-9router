@@ -11,7 +11,7 @@
 
 </details>
 
-Phiên bản **v1.0.6** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
+Phiên bản **v1.0.7** · [English](Readme.md) · [Hướng dẫn cài chi tiết](INSTALL.txt)
 
 Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 `/dashboard/providers/codex`. Không cần cài tiện ích trình duyệt hoặc đổi cổng dashboard.
@@ -21,8 +21,8 @@ Bổ sung quota Codex và ghi chú quản trị vào trang gốc của 9router:
 - Thanh **Weekly** bên trái, **5h** ở giữa và **End date:** bên phải.
 - Lần đầu tải, addon hiển thị ngay số liệu 9router, kể cả khi cả hai thanh đều báo 100%. Nếu quota đang dùng tăng lên 100% trước hạn, addon giữ số cũ kèm nhãn **xác minh…**. Nếu giờ reset liên tục dịch chuyển, addon nhận số 100% ở lần cập nhật vẫn báo đầy sau 60 giây.
 - **IN** là tổng đầu vào, **CACHE** là phần đã tái sử dụng, **IN thực** = IN − CACHE, **OUT** là đầu ra. Nếu một bản ghi thiếu `cached_tokens` hoặc có số liệu cache không hợp lệ, CACHE và IN thực của tài khoản trong khoảng đã chọn hiện `—`. IN thực không phải số quota bị trừ.
-- Ở chế độ native, chọn **Hôm nay / 7 ngày / Toàn bộ / Chọn ngày…** cạnh Select All để xem **IN / OUT** cho từng kết nối Codex. Tính từ 00:00 UTC+7; 7 ngày gồm hôm nay và 6 ngày trước. Để trống ngày kết thúc nếu chỉ xem một ngày. Rê chuột xem số chính xác; `—` là thiếu dữ liệu. Lựa chọn được lưu trên trình duyệt.
-- Chọn **Từ giờ…** → nhập giờ, phút → **Áp dụng** để tính từ giờ đã chọn hôm nay (UTC+7) đến hiện tại. Sang ngày mới, bộ lọc giữ nguyên giờ và báo **Chưa đến giờ bắt đầu** cho đến mốc đó.
+- Ở chế độ native, chọn **Từ / Đến** với đầy đủ giờ, ngày, tháng, năm (UTC+7), rồi bấm **Áp dụng** để xem thống kê từng tài khoản. Cả hai mốc đều bắt buộc, tính hết phút kết thúc. Khoảng đã áp dụng cố định và được nhớ khi tải lại trang. Rê chuột xem số chính xác; `—` là thiếu dữ liệu.
+- Nút **Hiện tại** điền ngày giờ Việt Nam hiện tại vào ô **Đến**, giữ nguyên ô **Từ**. Bấm **Áp dụng** để cập nhật thống kê.
 - Thống kê cần Node.js 22.13+ có `node:sqlite` và quyền đọc cơ sở dữ liệu 9router (mặc định `~/.9router/db/data.sqlite` của tài khoản chạy addon, có thể đặt `ROUTER_USAGE_DB`). Chỉ đọc `promptTokens` và `completionTokens` trong lịch sử còn lưu theo ID kết nối, không cộng thêm cache. Nếu không đọc được, ghi chú và quota vẫn dùng được.
 - Trang `/dashboard/providers/antigravity` hiển thị dòng quota ngắn dưới email từng tài khoản: phần trăm còn lại và đếm ngược reset theo nhóm model/cửa sổ mà 9router trả về, tự cập nhật khoảng 30 giây/lần.
 - Hiện phần trăm còn lại, đếm ngược reset và giờ reset cho 5h. Rê chuột để xem đầy đủ ngày giờ theo múi giờ trình duyệt.

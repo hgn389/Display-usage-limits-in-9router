@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         9router Codex Connections Addon
 // @namespace    9router-codex-addon
-// @version      1.0.6
+// @version      1.0.7
 // @description  Codex quota, compact Antigravity quota and administrator notes
 // @match        http://localhost:9090/*
 // @grant        none
@@ -126,21 +126,16 @@
     if (!response.ok) { let body; try { body = await response.json(); } catch { body = {}; } const error = new Error(body.error || `HTTP ${response.status}`); error.status = response.status; throw error; }
     return response.json();
   }
-  const periods = { today: 'Hôm nay', since: 'Từ giờ…', week: '7 ngày', all: 'Toàn bộ', custom: 'Chọn ngày…' };
-  const periodKey = 'codex-token-period';
-  const vnToday = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-  let range = { period: 'today' }, totals = new Map(), tokenRequest = 0, tokenError = false, waiting = false;
+  const periodKey = 'codex-token-datetime-range';
+  const vnNow = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
+  const validDateTime = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+    && Number.isFinite(Date.parse(value + ':00Z')) && new Date(value + ':00Z').toISOString().slice(0, 16) === value;
+  let range = { period: 'range', from: vnNow().slice(0, 10) + 'T00:00', to: vnNow() };
+  let totals = new Map(), tokenRequest = 0, tokenError = false;
   try {
     const saved = JSON.parse(localStorage.getItem(periodKey));
-    if (typeof saved?.period === 'string' && Object.hasOwn(periods, saved.period)) {
-      const { period, time, from, to } = saved;
-      const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toISOString().startsWith(value);
-      if (period === 'since') {
-        if (typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) range = { period, time };
-      } else if (period === 'custom') {
-        if (date(from) && date(to) && from <= to && to <= vnToday()) range = { period, from, to };
-      } else range = { period };
-    }
+    if (validDateTime(saved?.from) && validDateTime(saved?.to) && saved.from <= saved.to && saved.to <= vnNow())
+      range = { period: 'range', from: saved.from, to: saved.to };
   } catch {}
   async function refreshTokens() {
     const request = ++tokenRequest;
@@ -149,11 +144,10 @@
       const data = await api(url, { signal: AbortSignal.timeout(15000) });
       if (request !== tokenRequest) return;
       totals = new Map(data.rows.map(row => [row.connectionId, row]));
-      waiting = data.waiting === true;
       tokenError = false;
     } catch {
       if (request !== tokenRequest) return;
-      totals.clear(); tokenError = true; waiting = false;
+      totals.clear(); tokenError = true;
     }
     render();
   }
@@ -162,65 +156,43 @@
     if (!bar) {
       bar = el('div', '', 'codex-addon codex-periods');
       bar.append(el('small', 'Tokens · UTC+7'));
-      const form = el('form'); form.hidden = true;
-      const clock = el('form'); clock.hidden = true;
-      const time = el('input'); time.type = 'time'; time.required = true;
-      time.setAttribute('aria-label', 'Giờ bắt đầu hôm nay (UTC+7)');
-      clock.append('Hôm nay từ', time, el('button', 'Áp dụng'));
-      clock.onsubmit = event => {
-        event.preventDefault(); select({ period: 'since', time: time.value });
-      };
-      const dateInput = label => {
-        const input = el('input'); input.type = 'date'; input.setAttribute('aria-label', label);
+      const form = el('form');
+      const dateInput = (label, value) => {
+        const field = el('label', label + ' ');
+        const input = el('input'); input.type = 'datetime-local'; input.required = true; input.step = '60'; input.value = value;
+        input.setAttribute('aria-label', label + ' giờ ngày tháng năm (UTC+7)');
+        input.title = 'Giờ Việt Nam UTC+7'; field.append(input); form.append(field);
         return input;
       };
-      const from = dateInput('Từ ngày'), to = dateInput('Đến ngày (không bắt buộc)');
-      from.required = true;
-      from.oninput = () => { to.min = from.value; };
-      function select(value) {
-        range = value; form.hidden = clock.hidden = true; totals.clear(); tokenError = waiting = false;
-        try { localStorage.setItem(periodKey, JSON.stringify(range)); } catch {}
-        render(); void refreshTokens();
-      }
-      for (const [key, label] of Object.entries(periods)) {
-        const button = el('button', label); button.type = 'button'; button.dataset.period = key;
-        button.onclick = () => {
-          if (key === 'since') {
-            form.hidden = true; clock.hidden = !clock.hidden;
-            time.value = range.time || '03:00';
-            if (!clock.hidden) time.focus();
-            return;
-          }
-          clock.hidden = true;
-          if (key !== 'custom') return select({ period: key });
-          form.hidden = !form.hidden;
-          from.max = to.max = vnToday();
-          from.value = range.from || vnToday(); to.value = range.to || ''; to.min = from.value;
-          if (!form.hidden) from.focus();
-        };
-        bar.append(button);
-      }
-      form.append(from, '–', to, el('button', 'Áp dụng'));
-      form.onsubmit = event => {
-        event.preventDefault(); select({ period: 'custom', from: from.value, to: to.value || from.value });
+      const from = dateInput('Từ', range.from), to = dateInput('Đến', range.to);
+      const limits = () => { from.max = to.max = vnNow(); to.min = from.value; };
+      limits(); form.addEventListener('focusin', limits); from.addEventListener('input', limits);
+      const status = el('small'); status.setAttribute('role', 'status');
+      const appliedText = () => `Đã áp dụng: ${range.from.replace('T', ' ')} → ${range.to.replace('T', ' ')}`;
+      status.textContent = appliedText();
+      form.addEventListener('input', () => { status.textContent = 'Bấm Áp dụng để cập nhật thống kê'; });
+      const nowButton = el('button', 'Hiện tại');
+      nowButton.type = 'button';
+      nowButton.title = 'Điền giờ Việt Nam hiện tại vào ô Đến';
+      nowButton.onclick = () => {
+        limits();
+        to.value = to.max;
+        to.dispatchEvent(new Event('input', { bubbles: true }));
       };
-      bar.append(clock, form, el('small', 'Chưa đến giờ bắt đầu', 'codex-waiting'), el('small', '', 'codex-addon-error'));
+      form.append(nowButton, el('button', 'Áp dụng'));
+      form.onsubmit = event => {
+        event.preventDefault(); limits();
+        if (!form.reportValidity() || !validDateTime(from.value) || !validDateTime(to.value) || from.value > to.value || to.value > vnNow()) return;
+        range = { period: 'range', from: from.value, to: to.value };
+        try { localStorage.setItem(periodKey, JSON.stringify(range)); } catch {}
+        status.textContent = appliedText(); totals.clear(); tokenError = false;
+        render(); void refreshTokens();
+      };
+      bar.append(form, status, el('small', '', 'codex-addon-error'));
       const all = [...root.querySelectorAll('label')].find(l => l.textContent.trim() === 'Select All');
       if (all) { all.parentElement.style.flexWrap = 'wrap'; all.after(bar); }
       else root.querySelector('h2').after(bar);
     }
-    for (const button of bar.querySelectorAll('[data-period]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.period === range.period));
-      if (button.dataset.period === 'since') {
-        const text = range.period === 'since' ? `Từ ${range.time} hôm nay` : periods.since;
-        if (button.textContent !== text) button.textContent = text;
-      }
-      if (button.dataset.period === 'custom') {
-        const text = range.period !== 'custom' ? periods.custom : range.from === range.to ? range.from : `${range.from} – ${range.to}`;
-        if (button.textContent !== text) button.textContent = text;
-      }
-    }
-    bar.querySelector('.codex-waiting').hidden = !waiting;
     const error = bar.querySelector('.codex-addon-error');
     error.hidden = !tokenError;
     if (tokenError && !error.textContent) error.textContent = 'Không tải được thống kê';

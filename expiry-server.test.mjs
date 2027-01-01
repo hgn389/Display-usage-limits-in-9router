@@ -56,6 +56,11 @@ test('native expiry storage checks CORS and dashboard auth, persists concurrent 
       { connectionId: 'c1', input: 150, cached: null, output: 5 }, { connectionId: 'c2', input: 0, cached: null, output: 5 }
     ]);
     assert.equal((await stats('all'))[0].input, 161);
+    assert.deepEqual(await stats('range&from=2020-01-02T00:00&to=2020-01-02T23:59'), await stats('custom&from=2020-01-02'));
+    assert.equal((await stats('range&from=2020-01-03T00:00&to=2020-01-03T00:00'))[0].input, 10);
+    for (const query of ['from=2020-02-30T00:00&to=2020-03-01T00:00', 'from=2020-01-02T24:00&to=2020-01-03T00:00', 'from=2020-01-03T00:00&to=2020-01-02T00:00', 'from=2099-01-01T00:00&to=2099-01-02T00:00', 'from=2020-01-02&to=2020-01-03']) {
+      assert.equal((await fetch(tokens + 'range&' + query, { headers })).status, 400);
+    }
     for (const time of ['', '24:00', '12:60', '03:00:30']) {
       assert.equal((await fetch(tokens + 'since&time=' + time, { headers })).status, 400);
     }

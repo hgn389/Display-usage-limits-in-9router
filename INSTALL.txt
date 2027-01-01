@@ -1,4 +1,4 @@
-Display usage limits in 9router — v1.0.6
+Display usage limits in 9router — v1.0.7
 =======================================
 English overview: Readme.md
 Vietnamese overview: Readme-vi.md
@@ -57,7 +57,9 @@ ROUTER_USAGE_DB   Default ~/.9router/db/data.sqlite for the addon service user
 Native Codex token totals use read-only access to the matching 9router SQLite
 database (usageHistory and providerConnections). Set ROUTER_USAGE_DB explicitly
 if the service uses a different home. Missing history is shown as a dash.
-All date and start-time filters use UTC+7. A saved start time repeats daily.
+From/To date-time fields use UTC+7. Apply sets a fixed interval, including the
+entire ending minute. Both fields are required and remembered across reloads.
+Hiện tại (Now) fills the ending field; click Apply to update statistics.
 
 Start with node service.mjs to support in-app updates. This supervisor only
 reloads the addon service after successful update installation. Starting
@@ -149,7 +151,7 @@ Prepare a release locally:
   npm test
   npm run build:release
 
-This produces dist/9router-addon-v1.0.6.json and its checksum for version 1.0.6.
+This produces dist/9router-addon-v1.0.7.json and its checksum for version 1.0.7.
 For later releases, bump package.json, package-lock.json and client.js together.
 Only after authorization: push the reviewed branch, create a matching stable tag,
 and attach the generated JSON asset to a GitHub Release. A draft is invisible to

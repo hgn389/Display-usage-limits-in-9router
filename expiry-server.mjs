@@ -29,7 +29,14 @@ async function tokenTotals(params, json) {
   const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
   const midnight = date => Date.parse(`${date}T00:00:00+07:00`);
   let start = 0, end = now + 1;
-  if (period === 'today' || period === 'week') {
+  if (period === 'range') {
+    const from = params.get('from'), to = params.get('to');
+    const valid = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) && validDate(value.slice(0, 10));
+    if (!valid(from) || !valid(to) || from > to) return json(400, { error: 'Invalid date/time range' });
+    start = Date.parse(`${from}:00+07:00`);
+    if (start > now || Date.parse(`${to}:00+07:00`) > now) return json(400, { error: 'Future date/time not allowed' });
+    end = Math.min(end, Date.parse(`${to}:00+07:00`) + 60000);
+  } else if (period === 'today' || period === 'week') {
     start = midnight(today) - (period === 'week' ? 6 * day : 0);
   } else if (period === 'since') {
     const time = params.get('time');
